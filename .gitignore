@@ -1,0 +1,8 @@
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+.DS_Store
+
+# Machine-specific ESP-IDF paths
+.vscode/settings.json

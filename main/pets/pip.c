@@ -124,9 +124,10 @@ static layer_t *new_layer(float x0, float y0, float x1, float y1)
     return l;
 }
 
-/* Store a finished layer in 3 bytes per pixel instead of 4. The screen has few shades, so a
- * fine pattern hides the steps between them. */
-static layer_t *pack(layer_t *l)
+/* Store a finished layer in 3 bytes per pixel instead of 4. The screen has few shades: for
+ * parts with soft shading, `soft` hides the steps between them in a fine pattern. Every
+ * layer must be packed, because sdkconfig.defaults leaves out the drawing of 4-byte ones. */
+static layer_t *pack_as(layer_t *l, bool soft)
 {
     size_t n = (size_t)l->dsc.header.w * l->dsc.header.h;
     uint8_t *data = IMAGE_ALLOC(n * 3), *alpha = data + n * 2;
@@ -134,7 +135,7 @@ static layer_t *pack(layer_t *l)
     for (size_t i = 0; i < n; i++) {
         const uint8_t *p = l->data + i * 4; /* blue, green, red, alpha */
         static const uint8_t pattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-        int add = pattern[i / l->dsc.header.w % 4][i % l->dsc.header.w % 4];
+        int add = soft ? pattern[i / l->dsc.header.w % 4][i % l->dsc.header.w % 4] : 8;
         int red = LV_MIN(p[2] + add / 2, 255), green = LV_MIN(p[1] + add / 4, 255), blue = LV_MIN(p[0] + add / 2, 255);
         uint16_t c = (red >> 3) << 11 | (green >> 2) << 5 | blue >> 3;
         memcpy(data + i * 2, &c, 2);
@@ -148,6 +149,9 @@ static layer_t *pack(layer_t *l)
     l->dsc.data = data;
     return l;
 }
+
+static layer_t *pack(layer_t *l) { return pack_as(l, true); }
+static layer_t *pack_flat(layer_t *l) { return pack_as(l, false); }
 
 /* The art position of a pixel's centre. */
 static pt_t art_at(const layer_t *l, int px, int py)
@@ -319,7 +323,7 @@ static layer_t *paint_hair(int hair, int pose)
     layer_t *l = new_layer(LV_MIN(tip.x, root.x) - 28, tip.y - 26, LV_MAX(tip.x, root.x) + 28, root.y + 17);
     float lean = HAIR_LEAN * (2.0f * pose / (HAIR_POSES - 1) - 1);
     paint_stroke(l, turned(tip, root, lean), turned(mid, root, lean / 2), root, 10, 10, 8, TUFT);
-    return l;
+    return pack_flat(l);
 }
 
 static layer_t *paint_nose(void)
@@ -332,7 +336,7 @@ static layer_t *paint_nose(void)
     }
     paint_ellipse(l, 627, 706, 60, 31, 0, DARK);
     paint_ellipse(l, 652, 696, 14, 9, 8, SAND);
-    return l;
+    return pack_flat(l);
 }
 
 static layer_t *paint_muzzle(void)
@@ -346,7 +350,7 @@ static layer_t *paint_muzzle(void)
         paint_ellipse(l, dots[i].x, dots[i].y, 9.5f, 9.5f, 0, SAND);
         paint_ellipse(l, MIRROR(dots[i].x) + 2, dots[i].y, 9.5f, 9.5f, 0, SAND);
     }
-    return l;
+    return pack_flat(l);
 }
 
 static layer_t *paint_cheek(int side)
@@ -359,7 +363,7 @@ static layer_t *paint_cheek(int side)
         paint_line(l, (pt_t){x + 8, 716}, (pt_t){x - 8, 746}, 8.5f, BLUSH);
     }
     paint_ellipse(l, side == 0 ? 198 : 1059, 688, 17, 11.5f, side == 0 ? -32 : 32, CREAM);
-    return l;
+    return pack_flat(l);
 }
 
 /* Everything inside the open eye. Both eyes use the left one's. Both kinds have the same
@@ -371,20 +375,20 @@ static layer_t *paint_eye_light(bool wide)
         paint_ellipse(l, 331, 492, 46, 34, -35, CREAM);
         paint_ellipse(l, 411, 532, 14.5f, 14.5f, 0, CREAM);
         paint_stroke(l, (pt_t){284, 583}, (pt_t){347, 624.5f}, (pt_t){410, 583}, 5, 15.5f, 5, AMBER);
-        return l;
+        return pack_flat(l);
     }
     layer_t *l = new_layer(284, 456, 424, 640);
     paint_ellipse(l, 336, 497, 42, 31, -35, CREAM);
     paint_ellipse(l, 407, 532, 13, 13, 0, CREAM);
     paint_stroke(l, (pt_t){291, 580}, (pt_t){348, 618.5f}, (pt_t){405, 580}, 4, 14.5f, 4, AMBER);
-    return l;
+    return pack_flat(l);
 }
 
 static layer_t *paint_lid(void)
 {
     layer_t *l = new_layer(222, 508, 480, 620);
     paint_stroke(l, (pt_t){244, 529}, (pt_t){351, 584}, (pt_t){458, 529}, 17, 30.5f, 17, DARK);
-    return l;
+    return pack_flat(l);
 }
 
 static layer_t *paint_brow(int side, int kind)
@@ -404,7 +408,7 @@ static layer_t *paint_brow(int side, int kind)
     float x0 = side == 0 ? 282 : MIRROR(410);
     layer_t *l = new_layer(x0, 320, x0 + 128, 425);
     paint_stroke(l, a, mid, b, r, r + 1, r, DARK);
-    return l;
+    return pack_flat(l);
 }
 
 /* A glossy heart. Shapes are those of the left eye's heart; `place` maps a pixel to them, so
@@ -463,7 +467,7 @@ static layer_t *paint_heart_eye(int side)
     paint_ellipse(l, 428 + x, 482, 12, 11, 0, CREAM);
     paint_ellipse(l, 452 + x, 518, 7, 7, 0, 0xFECAB0);
     paint_star(l, 417 + x, 549, 23);
-    return l;
+    return pack(l);
 }
 
 /* A small heart and two sparkles beside each eye. */
@@ -475,7 +479,7 @@ static layer_t *paint_sparkles(int side)
     paint_ellipse(l, side == 0 ? 126 : 1101, 492, 6, 4, -35, CREAM);
     paint_star(l, side == 0 ? 171 : 1083, 441, 20);
     paint_star(l, side == 0 ? 162 : 1081, 558, 15);
-    return l;
+    return pack(l);
 }
 
 static layer_t *paint_glowing_cheek(int side)
@@ -496,7 +500,7 @@ static layer_t *paint_glowing_cheek(int side)
         paint_line(l, (pt_t){x + 10, 710}, (pt_t){x - 10, 742}, 8, 0xF9605B);
     }
     paint_ellipse(l, side == 0 ? 209 : 1038, side == 0 ? 680 : 677, 23, 14, side == 0 ? -28 : 28, CREAM);
-    return l;
+    return pack(l);
 }
 
 /* The smile, opened to one of MOUTHS sizes. */
@@ -527,7 +531,7 @@ static layer_t *paint_mouth(int open)
     }
     paint_stroke(l, left, dip, middle, 11.5f, 12, 12, DARK);
     paint_stroke(l, middle, (pt_t){670, dip.y}, (pt_t){713, left.y}, 12, 12, 11.5f, DARK);
-    return l;
+    return pack_flat(l);
 }
 
 /* The round mouth of surprise, in the same place as the smile. */
@@ -547,7 +551,7 @@ static layer_t *paint_round_mouth(void)
             }
         }
     }
-    return l;
+    return pack_flat(l);
 }
 
 /* The closed smile with the tongue out. */
@@ -574,7 +578,7 @@ static layer_t *paint_tongue_mouth(void)
     }
     paint_stroke(l, left, dip, middle, 9, 11, 11, DARK);
     paint_stroke(l, middle, (pt_t){667, dip.y}, (pt_t){708, left.y}, 11, 11, 9, DARK);
-    return l;
+    return pack_flat(l);
 }
 
 /* A yawn, opened to one of YAWNS sizes. */

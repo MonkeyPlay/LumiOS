@@ -39,7 +39,12 @@ static const pet_t *s_pet = &pet_pip;
 static uint8_t *s_fast;
 #define FAST_BYTES STT_SRAM_DEFAULT
 
+/* What Pip says when tapped, in turn. Lines with names go into lines_local.h, which git
+ * ignores: one "..." and a comma per line. */
 static const char *const s_lines[] = {
+#if __has_include("lines_local.h")
+#include "lines_local.h"
+#endif
     "I was just resting my whiskers.",
     "For me? What did you draw?",
     "Then I'll wear it on my tummy.",
@@ -225,7 +230,7 @@ static void respond(char *text, size_t size, int64_t released)
     pet_state_t face = heard && has_word(text, "love") ? PET_LOVE : PET_SPEAKING;
     const char *words = heard ? text : SORRY;
     bool surprised = !heard;
-#if CONFIG_LUMIOS_CHAT_USB
+#if CONFIG_LUMIOS_CHAT
     static EXT_RAM_BSS_ATTR chat_reply_t reply;
     if (heard && chat_online()) {
         s_cancel = false; /* a touch while waiting means: never mind */
@@ -248,7 +253,7 @@ static void respond(char *text, size_t size, int64_t released)
         vTaskDelay(pdMS_TO_TICKS(LOVE_MS));
     }
     memset(text, 0, size);
-#if CONFIG_LUMIOS_CHAT_USB
+#if CONFIG_LUMIOS_CHAT
     memset(&reply, 0, sizeof(reply));
 #endif
     ESP_LOGI(TAG, "release to speech: %lld ms", speech ? (speech - released) / 1000 : -1);
@@ -256,7 +261,7 @@ static void respond(char *text, size_t size, int64_t released)
 
 static char s_text[STT_TEXT_MAX];
 
-#if CONFIG_LUMIOS_CHAT_USB && CONFIG_LUMIOS_SHOW_TRANSCRIPT
+#if CONFIG_LUMIOS_CHAT && CONFIG_LUMIOS_SHOW_TRANSCRIPT
 /* `chat.sh --say` stands in for the microphone, to test a conversation. */
 static volatile bool s_typed;
 
@@ -371,9 +376,9 @@ void app_main(void)
     bsp_display_lock(-1);
     lv_obj_add_event_cb(screen, on_touch, LV_EVENT_ALL, NULL);
     bsp_display_unlock();
-#if CONFIG_LUMIOS_CHAT_USB && CONFIG_LUMIOS_SHOW_TRANSCRIPT
+#if CONFIG_LUMIOS_CHAT && CONFIG_LUMIOS_SHOW_TRANSCRIPT
     chat_start(on_say);
-#elif CONFIG_LUMIOS_CHAT_USB
+#elif CONFIG_LUMIOS_CHAT
     chat_start(NULL);
 #endif
     s_worst_gap = 0;
@@ -385,12 +390,12 @@ void app_main(void)
         if (xSemaphoreTake(s_start, pdMS_TO_TICKS(10000)) != pdTRUE) {
             ESP_LOGI(TAG, "idle, worst UI gap %" PRIu32 " ms", s_worst_gap);
             s_worst_gap = 0;
-#if CONFIG_LUMIOS_CHAT_USB
+#if CONFIG_LUMIOS_CHAT
             chat_tidy();
 #endif
             continue;
         }
-#if CONFIG_LUMIOS_CHAT_USB && CONFIG_LUMIOS_SHOW_TRANSCRIPT
+#if CONFIG_LUMIOS_CHAT && CONFIG_LUMIOS_SHOW_TRANSCRIPT
         if (s_typed) {
             s_typed = false;
             show(PET_THINKING);

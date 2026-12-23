@@ -51,6 +51,16 @@ Claude answers with `claude-opus-5-6`. Set `LUMIOS_MODEL` to use another model, 
 
 With real answers, the words Pip hears and the last three exchanges are sent to the chosen service as text. Sound never leaves the toy. LumiOS saves neither; the service's own privacy policy covers what it receives. Press Ctrl+C to take Pip offline, and it goes back to repeating what it hears.
 
+## Talk with Pip over Wi-Fi
+
+Without the cable, for a build with `sdkconfig.ito` and `sdkconfig.wifi` (the program is too big for the default voice's layout):
+
+1. Create `wifi.env`, which git ignores, with `WIFI_NAME=...` and `WIFI_PASSWORD=...`. It must be a 2.4 GHz network. Put a name with a space at its start or end in "quotes".
+2. Run `tools/wifi.sh PORT` once, with Pip on the USB cable. Pip keeps the settings in its own storage, unencrypted. `--forget` removes them.
+3. Run `tools/chat.sh wifi`, with `--claude` or `--deepseek` for real answers, on a computer in the same network.
+
+The computer calls out on the network and Pip opens one encrypted connection to it. Pip accepts only that computer's certificate, and the computer only Pip's token; both are made by `tools/wifi.sh` and kept in `relay/private/`. When the program stops, Pip repeats what it hears. Guest networks often keep devices apart, so that Pip and the computer cannot meet.
+
 ## Add a pet
 
 1. Create `main/pets/<name>.c` and define a `pet_t` (see `main/pet.h`; `pip.c` is an example).

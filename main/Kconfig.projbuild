@@ -21,4 +21,16 @@ menu "LumiOS"
             While tools/chat.sh runs on the computer, Pip sends it the recognised words
             as text and speaks the answer. Without it, Pip repeats the words offline.
 
+    config LUMIOS_CHAT_WIFI
+        bool "Answer through the relay on the home network"
+        default n
+        help
+            Needs the Wi-Fi settings, which tools/wifi.sh sends over the USB cable, and
+            tools/chat.sh wifi on a computer in the same network. Otherwise Pip repeats
+            the words offline. Use it through sdkconfig.wifi.
+
+    config LUMIOS_CHAT
+        bool
+        default y if LUMIOS_CHAT_USB || LUMIOS_CHAT_WIFI
+
 endmenu

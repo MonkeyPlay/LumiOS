@@ -3,8 +3,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* Conversation through the relay on a computer at the other end of the USB cable
- * (tools/chat.sh). Only text is sent, and only while that program runs. */
+/* Conversation through the relay on a computer (tools/chat.sh), over the home network or, in
+ * developer builds, the USB cable. Only text is sent, and only while that program runs. */
 #define CHAT_TEXT_MAX 241
 
 typedef enum { CHAT_OK, CHAT_CANCELLED, CHAT_FAILED } chat_result_t;

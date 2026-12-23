@@ -10,6 +10,8 @@ components/stt/tools/fetch_model.sh               # once: speech recognition mod
 tools/flash_model.sh /dev/cu.usbmodem101          # once per board, or if the model partition moves
 tools/idf.sh build                                # always use this, not a bare idf.py
 tools/idf.sh -p /dev/cu.usbmodem101 flash monitor
+tools/wifi.sh /dev/cu.usbmodem101                 # once: give Pip the network in wifi.env
+tools/chat.sh wifi                                # conversation over Wi-Fi; --claude or --deepseek for real answers
 tools/chat.sh /dev/cu.usbmodem101 --show          # developer build: conversation with canned answers; --claude or --deepseek for real ones
 relay/.venv/bin/python relay/test_relay.py             # after tools/chat.sh has run once
 ~/.espressif/python_env/idf5.5_py*_env/bin/python3 tools/board_log.py /dev/cu.usbmodem101 15
@@ -63,7 +65,8 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 - `sdkconfig.dev`: developer build that shows and logs the transcript. Never use it for the child's toy.
 - `main/chat.c`: conversation over the USB cable, only with `CONFIG_LUMIOS_CHAT_USB` (developer build) and while `tools/chat.sh` runs. `relay/claude.py` calls Claude; `relay/relay.py` calls DeepSeek, checks requests and answers and holds the prompt; `relay/usb.py` is the cable link.
 - `main/voice.h`: what a voice offers. `main/voice_pico.c` is the default; `ito/voice.c` is used with `sdkconfig.ito`, which also switches to `partitions_ito.csv`. It loads `ito/female4.bin` (3.2 MB) from the microSD card into PSRAM at startup.
-- Wi-Fi with TLS adds about 526 KB. It fits only in the Ito build, whose app partition has about 1 MB free.
+- `main/link.c`: Wi-Fi and the encrypted connection to `relay/wifi.py`, with `sdkconfig.wifi`. It speaks the same lines as the USB cable. Fits only in the Ito build. Lowest free internal RAM measured with it: 9 KB.
+- `wifi.env`, `relay/private/` and `main/lines_local.h` (lines with names) are private and ignored by git. Never print or commit them.
 - `main/speech_gate.c`: passes only speech to the recogniser, since the wait grows with what it gets. Host test in `main/host_test/`.
 - `main/display.c`: starts the screen. Do not go back to `bsp_display_start()`: its redraws need up to 47 KB of internal RAM and fail while the recogniser is open.
 - `components/tts`: SVOX Pico, read from the `voice` flash partition. The default voice, but the user finds it too robotic.
@@ -76,6 +79,7 @@ Rules that are easy to break:
 - Internal RAM is the scarce resource. Put audio and models in PSRAM with `heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`, and log memory before and after each speech phase.
 - Listening, transcribing and speaking run one after another, and each returns its memory.
 - The recogniser and the Ito voice share one 64 KB internal block, `s_fast` in `main/main.c`, kept from startup. Do not take it per use: small blocks that are kept split the internal RAM, and then holding the face does not start listening.
+- Pictures must be RGB565A8, RGB565 or A8 (`pack()` in `pip.c`): the other drawing routines are left out to save 76 KB of internal RAM.
 - `sdkconfig` is generated. Change `sdkconfig.defaults`, then delete `sdkconfig` and rebuild.
 
 ## Privacy and safety

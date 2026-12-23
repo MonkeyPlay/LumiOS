@@ -16,3 +16,10 @@ relay/keys.env
 
 # Ito voice: GPL-3.0 code and non-commercial voice data, kept on this computer only
 /ito/
+# Private lines for Pip, such as names
+/main/lines_local.h
+
+# Wi-Fi name and password
+/wifi.env
+# The relay's certificate and Pip's token
+/relay/private/

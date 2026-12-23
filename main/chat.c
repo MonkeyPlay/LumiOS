@@ -14,10 +14,13 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#if CONFIG_LUMIOS_CHAT_WIFI
+#include "link.h"
+#endif
 
 #define TURNS      3      /* remembered exchanges; the relay takes no more */
 #define HEARD_MAX  401
-#define ANSWER_MAX  1024
+#define ANSWER_MAX  2048                 /* a line over USB */
 #define HELLO_US   (6 * 1000000LL)       /* offline this long after the last hello */
 #define WAIT_MS    13000                 /* the relay gives up after 10 s */
 #define SESSION_US (180 * 1000000LL)
@@ -64,7 +67,7 @@ static void on_answer(const char *line)
     cJSON_Delete(json);
 }
 
-static void on_line(const char *line)
+static void on_line(char *line)
 {
     if (!strcmp(line, "@HI")) {
         if (!chat_online()) {
@@ -76,6 +79,19 @@ static void on_line(const char *line)
     } else if (!strncmp(line, "@SAY ", 5) && s_on_say) {
         s_on_say(line + 5);
     }
+}
+
+static void on_usb_line(char *line)
+{
+#if CONFIG_LUMIOS_CHAT_WIFI
+    if (!strncmp(line, "@WIFI ", 6)) {
+        link_set_up(line + 6);
+        return;
+    }
+#endif
+#if CONFIG_LUMIOS_CHAT_USB
+    on_line(line);
+#endif
 }
 
 /* The console has no driver, so reading never waits: USB holds back what does not fit. */
@@ -95,7 +111,7 @@ static void read_task(void *arg)
             if (part[i] == '\n' || part[i] == '\r') {
                 line[n] = '\0';
                 if (n && !skip) {
-                    on_line(line);
+                    on_usb_line(line);
                 }
                 memset(line, 0, n);
                 n = 0;
@@ -114,9 +130,13 @@ void chat_start(void (*on_say)(const char *text))
     s_on_say = on_say;
     s_answered = xSemaphoreCreateBinary();
     s_lock = xSemaphoreCreateMutex();
-    if (!s_answered || !s_lock || xTaskCreate(read_task, "chat", 4096, NULL, 3, NULL) != pdPASS) {
+    if (!s_answered || !s_lock || xTaskCreate(read_task, "chat", 5120, NULL, 3, NULL) != pdPASS) {
         ESP_LOGE(TAG, "could not start");
+        return;
     }
+#if CONFIG_LUMIOS_CHAT_WIFI
+    link_start(on_line);
+#endif
 }
 
 bool chat_online(void)
@@ -171,11 +191,20 @@ static bool send(uint32_t id, const char *heard)
     if (!line) {
         return false;
     }
-    printf("\n@LUMI %s\n", line);
-    fflush(stdout);
+    bool sent = false;
+#if CONFIG_LUMIOS_CHAT_WIFI
+    sent = link_send(line);
+#endif
+#if CONFIG_LUMIOS_CHAT_USB
+    if (!sent) {
+        printf("\n@LUMI %s\n", line);
+        fflush(stdout);
+        sent = true;
+    }
+#endif
     memset(line, 0, strlen(line));
     cJSON_free(line);
-    return true;
+    return sent;
 }
 
 chat_result_t chat_ask(const char *text, volatile bool *cancel, chat_reply_t *reply)

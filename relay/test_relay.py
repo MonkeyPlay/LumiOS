@@ -1,9 +1,17 @@
 """relay/.venv/bin/python relay/test_relay.py   (without the packages, the Claude tests are skipped)"""
+import contextlib
 import http.server
+import io
 import json
+import os
+import socket
+import ssl
+import subprocess
+import tempfile
 import threading
 import unittest
 
+import wifi
 from relay import DeepSeek, Rejected, Relay, check_reply, check_request, mock
 
 try:
@@ -152,6 +160,70 @@ class ClaudeServer(Server):
     def test_unreachable(self):
         with self.assertRaises(Rejected):
             Relay(Claude("k", base_url="http://127.0.0.1:9")).answer(ask())
+
+
+
+class WifiTest(unittest.TestCase):
+    """The network entrance, over a real encrypted connection on this computer."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.cert, cls.key = (os.path.join(cls.folder.name, n) for n in ("cert.pem", "key.pem"))
+        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", cls.key], check=True)
+        subprocess.run(["openssl", "req", "-new", "-x509", "-sha256", "-key", cls.key, "-days", "2",
+                        "-subj", "/CN=test", "-out", cls.cert], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def setUp(self):
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        self.printed = quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
+        self.server = wifi.Server(Relay(mock), "secret", self.cert, self.key, port=0, host="127.0.0.1")
+        self.addCleanup(self.server.socket.close)
+        threading.Thread(target=self.server.run, daemon=True).start()
+
+    def connect(self, token, trust=None):
+        context = ssl.create_default_context(cafile=trust or self.cert)
+        context.check_hostname = False
+        pip = context.wrap_socket(socket.create_connection(("127.0.0.1", self.server.port), timeout=5))
+        self.addCleanup(pip.close)
+        pip.sendall(token + b"\n")
+        return pip, pip.makefile("rb")
+
+    def test_conversation(self):
+        pip, lines = self.connect(b"secret")
+        self.assertEqual(lines.readline(), b"@HI\n")
+        pip.sendall(json.dumps({"turn_id": "7", "character": "pip", "text": "hidden words", "history": []}).encode() + b"\n")
+        line = lines.readline()
+        while line == b"@HI\n":
+            line = lines.readline()
+        self.assertEqual(json.loads(line[1:])["turn_id"], "7")
+        self.assertNotIn("hidden words", self.printed.getvalue())
+
+    def test_wrong_token(self):
+        for token in (b"wrong", b"", b"secret2"):
+            _, lines = self.connect(token)
+            self.assertEqual(lines.read(), b"")
+
+    def test_unencrypted(self):
+        with socket.create_connection(("127.0.0.1", self.server.port), timeout=5) as s:
+            s.sendall(b"secret\n")
+            try:
+                self.assertNotIn(b"@HI", s.recv(100))
+            except ConnectionError:
+                pass
+
+    def test_too_long(self):
+        pip, lines = self.connect(b"secret")
+        try:
+            pip.sendall(b"x" * 20000)
+            self.assertNotIn(b"turn_id", lines.read())
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":

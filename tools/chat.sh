@@ -1,5 +1,6 @@
 #!/bin/bash
-# Let Pip answer over the USB cable (developer build).
+# Let Pip answer over the home network, or over the USB cable (developer build).
+#   tools/chat.sh wifi ...          the home network; set it up once with tools/wifi.sh
 #   tools/chat.sh PORT              practice mode: canned answers, nothing leaves the Mac
 #   tools/chat.sh PORT --claude     real answers from Claude
 #   tools/chat.sh PORT --deepseek   real answers from DeepSeek
@@ -10,13 +11,7 @@
 # LUMIOS_MODEL picks another model.
 set -e
 cd "$(dirname "$0")/.."
-export PYTHONDONTWRITEBYTECODE=1
-PY=relay/.venv/bin/python
-if ! "$PY" -c 'import anthropic, serial' 2>/dev/null; then
-    echo "Setting up the relay's Python packages (once)..."
-    "$(ls "$HOME"/.espressif/python_env/idf5.5_py*_env/bin/python3 | head -1)" -m venv relay/.venv
-    "$PY" -m pip install -q -r relay/requirements.txt
-fi
+. tools/relay_env.sh
 case " $* " in
     *" --claude "*) SERVICE=lumios-claude NAME=CLAUDE_KEY ;;
     *" --deepseek "*) SERVICE=lumios-deepseek NAME=DEEPSEEK_KEY; export SSL_CERT_FILE=/etc/ssl/cert.pem ;;
@@ -29,5 +24,9 @@ if [ -n "$SERVICE" ]; then
         exit 1
     }
     export LUMIOS_KEY
+fi
+if [ "$1" = wifi ]; then
+    shift
+    exec "$PY" relay/wifi.py "$@"
 fi
 exec "$PY" relay/usb.py "$@"

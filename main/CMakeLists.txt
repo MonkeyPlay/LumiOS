@@ -1,11 +1,15 @@
 if(CONFIG_LUMIOS_VOICE_ITO)
-    set(voice "../ito/voice.c" "../ito/resample.c")
+    set(chosen "../ito/voice.c" "../ito/resample.c")
 else()
-    set(voice "voice_pico.c")
+    set(chosen "voice_pico.c")
+endif()
+
+if(CONFIG_LUMIOS_CHAT_WIFI)
+    list(APPEND chosen "link.c")
 endif()
 
 idf_component_register(
-    SRCS "main.c" "audio.c" "yawn.c" "display.c" "selftest.c" "speech_gate.c" "chat.c" "pets/pip.c" ${voice}
+    SRCS "main.c" "audio.c" "yawn.c" "display.c" "selftest.c" "speech_gate.c" "chat.c" "pets/pip.c" ${chosen}
     INCLUDE_DIRS "."
 )
 

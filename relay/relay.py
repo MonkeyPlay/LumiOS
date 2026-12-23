@@ -1,7 +1,9 @@
 """Pip's conversation relay: checks a request from the toy, asks Claude, DeepSeek or a mock
 and checks the answer. Text only. It never stores or prints what was said."""
 import json
+import os
 import re
+import sys
 import time
 import unicodedata
 import urllib.error
@@ -140,3 +142,48 @@ class Relay:
         self.recent.append(now)
         said, mood = check_reply(self.backend(character, text, turns))
         return {"turn_id": turn_id, "text": said, "mood": mood}
+
+
+def respond(relay, line, show=False):
+    """The reply to one request line as bytes, and a note that is safe to print. `show` adds the
+    conversation to the note, for adults testing."""
+    start = time.monotonic()
+    try:
+        reply = relay.answer(line)
+        note = f"answered in {(time.monotonic() - start) * 1000:.0f} ms, {reply['mood']}"
+        if show:
+            note += f"\n  heard: {json.loads(line)['text']}\n  said:  {reply['text']}"
+    except Exception as e:  # only the kind of an unexpected error: its text could hold what was said
+        why = str(e) if isinstance(e, Rejected) else type(e).__name__
+        try:
+            turn_id = str(json.loads(line)["turn_id"])[:10]
+        except (ValueError, KeyError, TypeError):
+            turn_id = "0"
+        reply, note = {"turn_id": turn_id, "error": 1}, f"no answer: {why}"
+    return json.dumps(reply).encode(), note
+
+
+def add_service_options(parser):
+    service = parser.add_mutually_exclusive_group()  # with neither, answers are canned
+    service.add_argument("--claude", action="store_true", help="send the words to Claude")
+    service.add_argument("--deepseek", action="store_true", help="send the words to DeepSeek")
+    parser.add_argument("--show", action="store_true", help="show the conversation here (for adults testing; never saved)")
+    parser.add_argument("--seconds", type=float, default=0, help="stop after this long")
+
+
+def make_relay(options):
+    """The relay for the chosen service. Says what will be sent where."""
+    if not (options.claude or options.deepseek):
+        print("Practice mode: canned answers, nothing leaves this Mac.")
+        return Relay(mock)
+    key = os.environ.pop("LUMIOS_KEY", "")
+    if not key:
+        sys.exit("No key found. tools/chat.sh explains how to store it.")
+    model = os.environ.get("LUMIOS_MODEL")
+    if options.claude:
+        from claude import MODEL as CLAUDE_MODEL, Claude
+        relay = Relay(Claude(key, model or CLAUDE_MODEL))
+    else:
+        relay = Relay(DeepSeek(key, model or MODEL))
+    print(f"What Pip hears is sent as text to {'Claude' if options.claude else 'DeepSeek'}; sound never leaves the toy.")
+    return relay

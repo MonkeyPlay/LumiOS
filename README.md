@@ -29,20 +29,23 @@ Delete `sdkconfig` again before making a normal build.
 
 ## Talk with Pip (developer build)
 
-Pip can answer through [DeepSeek](https://platform.deepseek.com) while it is connected to a computer by USB. Needs the developer build above. The computer runs a small relay:
+Pip can answer through [Claude](https://platform.claude.com) or [DeepSeek](https://platform.deepseek.com) while it is connected to a computer by USB. Needs the developer build above. The computer runs a small relay:
 
 ```sh
 tools/chat.sh /dev/cu.usbmodem101               # practice: canned answers, nothing leaves the computer
-tools/chat.sh /dev/cu.usbmodem101 --deepseek    # real answers
+tools/chat.sh /dev/cu.usbmodem101 --claude      # real answers from Claude
+tools/chat.sh /dev/cu.usbmodem101 --deepseek    # real answers from DeepSeek
 ```
 
-Store the DeepSeek key once in the Mac's keychain. The command asks for it without showing it:
+Store the API key once in the Mac's keychain. The command asks for it without showing it:
 
 ```sh
-security add-generic-password -a lumios -s lumios-deepseek -w
+security add-generic-password -a lumios -s lumios-claude -w      # or lumios-deepseek
 ```
 
-With `--deepseek`, the words Pip hears and the last three exchanges are sent to DeepSeek as text. Sound never leaves the toy. LumiOS saves neither; DeepSeek's own privacy policy covers what it receives. Press Ctrl+C to take Pip offline, and it goes back to repeating what it hears.
+Claude answers with `claude-opus-5-6`. Set `LUMIOS_MODEL` to use another model, such as the cheaper `claude-haiku-5-5`.
+
+With real answers, the words Pip hears and the last three exchanges are sent to the chosen service as text. Sound never leaves the toy. LumiOS saves neither; the service's own privacy policy covers what it receives. Press Ctrl+C to take Pip offline, and it goes back to repeating what it hears.
 
 ## Add a pet
 

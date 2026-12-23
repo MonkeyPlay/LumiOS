@@ -1,4 +1,4 @@
-"""Pip's conversation relay: checks a request from the toy, asks DeepSeek (or a mock)
+"""Pip's conversation relay: checks a request from the toy, asks Claude, DeepSeek or a mock
 and checks the answer. Text only. It never stores or prints what was said."""
 import json
 import re

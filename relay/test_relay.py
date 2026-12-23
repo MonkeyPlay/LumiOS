@@ -1,10 +1,15 @@
-"""python3 relay/test_relay.py"""
+"""relay/.venv/bin/python relay/test_relay.py   (without the packages, the Claude tests are skipped)"""
 import http.server
 import json
 import threading
 import unittest
 
 from relay import DeepSeek, Rejected, Relay, check_reply, check_request, mock
+
+try:
+    from claude import Claude
+except ImportError:
+    Claude = None
 
 
 def ask(text="I made you a sticker.", **more):
@@ -63,6 +68,7 @@ class Server(unittest.TestCase):
             def do_POST(self):
                 test.seen.append((dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
                 self.send_response(test.status)
+                self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(test.answer)
 
@@ -111,6 +117,41 @@ class Server(unittest.TestCase):
     def test_unreachable(self):
         with self.assertRaises(Rejected):
             Relay(DeepSeek("k", url="http://127.0.0.1:9/")).answer(ask())
+
+
+@unittest.skipUnless(Claude, "anthropic is not installed")
+class ClaudeServer(Server):
+    """The same tests with Claude's side played by the local server."""
+
+    def setUp(self):
+        super().setUp()
+        self.relay = Relay(Claude("test-key", base_url=f"http://127.0.0.1:{self.server.server_port}"))
+
+    def reply(self, content, finish="end_turn"):
+        self.answer = json.dumps({
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6", "stop_sequence": None,
+            "stop_reason": {"stop": "end_turn", "length": "max_tokens"}.get(finish, finish),
+            "content": [{"type": "thinking", "thinking": "", "signature": "x"}, {"type": "text", "text": content}],
+            "usage": {"input_tokens": 1, "output_tokens": 1}}).encode()
+
+    def test_only_text_is_sent(self):
+        self.reply('{"text":"Yum!","mood":"happy"}')
+        out = self.relay.answer(ask("A strawberry", history=[{"heard": "I made a sticker", "said": "What is it?"}]))
+        self.assertEqual(out, {"turn_id": "42", "text": "Yum!", "mood": "happy"})
+        body = self.seen[0][1]
+        self.assertEqual(set(body), {"model", "max_tokens", "system", "messages", "output_config", "fallbacks"})
+        self.assertEqual([m["role"] for m in body["messages"]], ["user", "assistant", "user"])
+        self.assertTrue(all(isinstance(m["content"], str) for m in body["messages"]))
+
+    def test_declined(self):
+        for reason in ("refusal", "schema_enforcement_failed"):
+            self.reply("", reason)
+            with self.subTest(reason=reason), self.assertRaises(Rejected):
+                self.relay.answer(ask())
+
+    def test_unreachable(self):
+        with self.assertRaises(Rejected):
+            Relay(Claude("k", base_url="http://127.0.0.1:9")).answer(ask())
 
 
 if __name__ == "__main__":

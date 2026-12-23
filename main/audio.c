@@ -6,8 +6,8 @@
 #include "esp_check.h"
 
 #define MIC_GAIN_DB 37.5f /* the codec's maximum */
-/* Speech at arm's length is still only about rms 150 at full codec gain. */
-#define MIC_DIGITAL_GAIN 8
+/* Distant speech is only about rms 150 at full codec gain, but close speech clips at 8. */
+#define MIC_DIGITAL_GAIN 4
 /* Receive buffers fill with old sound while nobody reads; drop that much first. */
 #define STALE_SAMPLES 1600
 
@@ -55,25 +55,45 @@ int audio_level(const int16_t *pcm, size_t count)
     return level > 100 ? 100 : level;
 }
 
-size_t audio_record(int16_t *out, size_t max, volatile bool *keep_going)
+size_t audio_listen(size_t max, volatile bool *keep_going,
+                    bool (*on_block)(const int16_t *pcm, void *ctx), void *ctx)
 {
-    static int16_t block[AUDIO_BLOCK * CHANNELS];
+    static int16_t raw[AUDIO_BLOCK * CHANNELS], mono[AUDIO_BLOCK];
     for (int i = 0; i < STALE_SAMPLES / AUDIO_BLOCK; i++) {
-        esp_codec_dev_read(s_mic, block, sizeof(block));
+        esp_codec_dev_read(s_mic, raw, sizeof(raw));
     }
     size_t n = 0;
     while (*keep_going && n + AUDIO_BLOCK <= max) {
-        if (esp_codec_dev_read(s_mic, block, sizeof(block)) != ESP_CODEC_DEV_OK) {
+        if (esp_codec_dev_read(s_mic, raw, sizeof(raw)) != ESP_CODEC_DEV_OK) {
             ESP_LOGE(TAG, "mic read failed");
             break;
         }
         for (int i = 0; i < AUDIO_BLOCK; i++) {
-            int32_t v = (block[2 * i] + block[2 * i + 1]) * MIC_DIGITAL_GAIN / 2;
-            out[n + i] = v > INT16_MAX ? INT16_MAX : v < INT16_MIN ? INT16_MIN : v;
+            int32_t v = (raw[2 * i] + raw[2 * i + 1]) * MIC_DIGITAL_GAIN / 2;
+            mono[i] = v > INT16_MAX ? INT16_MAX : v < INT16_MIN ? INT16_MIN : v;
         }
         n += AUDIO_BLOCK;
+        if (!on_block(mono, ctx)) {
+            break;
+        }
     }
+    /* Do not leave the last words in memory. */
+    memset(raw, 0, sizeof(raw));
+    memset(mono, 0, sizeof(mono));
     return n;
+}
+
+static bool store_block(const int16_t *pcm, void *ctx)
+{
+    int16_t **next = ctx;
+    memcpy(*next, pcm, AUDIO_BLOCK * sizeof(int16_t));
+    *next += AUDIO_BLOCK;
+    return true;
+}
+
+size_t audio_record(int16_t *out, size_t max, volatile bool *keep_going)
+{
+    return audio_listen(max, keep_going, store_block, &out);
 }
 
 void audio_play(const int16_t *pcm, size_t count, void (*on_level)(int percent))

@@ -10,6 +10,12 @@
 
 esp_err_t audio_init(void);
 
+/* Pass live 16-bit mono sound to `on_block`, AUDIO_BLOCK samples at a time, until
+ * *keep_going is false, `max` samples were passed or on_block returns false.
+ * on_block must return within a few milliseconds. Returns the samples passed. */
+size_t audio_listen(size_t max, volatile bool *keep_going,
+                    bool (*on_block)(const int16_t *pcm, void *ctx), void *ctx);
+
 /* Record 16-bit mono until *keep_going is false or `max` samples are stored. */
 size_t audio_record(int16_t *out, size_t max, volatile bool *keep_going);
 

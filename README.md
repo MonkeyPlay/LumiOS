@@ -9,13 +9,23 @@ Needs ESP-IDF v5.5.5. In a terminal at the project root:
 
 ```sh
 python3 components/tts/fetch_voice.py            # once: downloads Pip's voice
+components/stt/tools/fetch_model.sh              # once: downloads the speech recognition model
 tools/idf.sh build
+tools/flash_model.sh /dev/cu.usbmodem101         # once per board: writes the model
 tools/idf.sh -p /dev/cu.usbmodem101 flash monitor   # Ctrl+] exits the monitor
 ```
 
 If the board isn't detected, hold BOOT, tap RESET, then release BOOT.
 
-The current build is a hardware check: tap the face and Pip says a line, hold it to record (red ring), release to hear the recording. Nothing is saved or sent.
+Tap the face and Pip says a line. Hold it and speak (red ring), then let go, and Pip repeats the words in its own voice. This all happens on the board, without Wi-Fi. Nothing is saved or sent.
+
+To show the recognised words on the screen and in the log while developing, delete `sdkconfig` and build with:
+
+```sh
+SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev" tools/idf.sh build
+```
+
+Delete `sdkconfig` again before making a normal build.
 
 ## Add a pet
 

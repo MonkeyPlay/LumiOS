@@ -1,0 +1,10 @@
+menu "LumiOS"
+
+    config LUMIOS_SHOW_TRANSCRIPT
+        bool "Show recognised text on screen and in the log (developers only)"
+        default n
+        help
+            Shows what the child said until the next touch. Leave off in builds a
+            child uses.
+
+endmenu

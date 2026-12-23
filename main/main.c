@@ -1,9 +1,9 @@
-/* Bring-up build: tap the face and Pip says something. Hold it to record,
- * release to hear the recording. */
+/* Offline echo: hold the face and speak, release, and Pip repeats the words in its
+ * own voice. A tap makes Pip say a line. Nothing is stored or sent. */
 #include <inttypes.h>
+#include <string.h>
 #include "audio.h"
 #include "bsp/esp-bsp.h"
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -11,14 +11,15 @@
 #include "freertos/task.h"
 #include "pet.h"
 #include "selftest.h"
+#include "stt.h"
 #include "tts.h"
 
-#define MAX_SECONDS 8
 #define PEEK_MS     2500
 #define VOLUME      70
 #define TICK_MS     30
 #define PIP_PITCH   100
 #define PIP_SPEED   90
+#define SORRY       "Hmm? Can you say that again?"
 
 static const char *TAG = "lumios";
 static const pet_t *s_pet = &pet_pip;
@@ -36,6 +37,9 @@ static volatile bool s_held;           /* the interaction is a hold, not a tap *
 static volatile bool s_busy;           /* recording or playing */
 static volatile uint32_t s_worst_gap;  /* longest pause between UI ticks, ms */
 static lv_timer_t *s_sleep_timer;
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+static lv_obj_t *s_transcript;
+#endif
 
 static void show(pet_state_t state)
 {
@@ -115,7 +119,8 @@ static bool on_speech(const int16_t *pcm, size_t count, void *ctx)
     return true;
 }
 
-static void say(const char *text)
+/* Returns the time speech started, 0 if it did not. */
+static int64_t say(const char *text)
 {
     int64_t start = esp_timer_get_time(), first = 0;
     tts_t *tts;
@@ -125,35 +130,77 @@ static void say(const char *text)
         tts_close(tts);
     }
     show_mouth(0);
-    ESP_LOGI(TAG, "spoke: %s, first audio after %lld ms, worst UI gap %" PRIu32 " ms", tts_result_name(result),
-             first ? (first - start) / 1000 : -1, s_worst_gap);
-    s_worst_gap = 0;
+    ESP_LOGI(TAG, "spoke: %s, first audio after %lld ms", tts_result_name(result),
+             first ? (first - start) / 1000 : -1);
+    return first;
 }
 
-static void echo(int16_t *pcm)
+static void show_transcript(const char *text)
 {
-    show(PET_LISTENING);
-    int64_t t = esp_timer_get_time();
-    size_t n = audio_record(pcm, MAX_SECONDS * AUDIO_RATE, &s_holding);
-    t = esp_timer_get_time() - t;
-    unsigned clipped = 0;
-    for (size_t i = 0; i < n; i++) {
-        clipped += pcm[i] == INT16_MAX || pcm[i] == INT16_MIN;
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+    ESP_LOGI(TAG, "heard: \"%s\"", text);
+    bsp_display_lock(-1);
+    lv_label_set_text(s_transcript, text);
+    bsp_display_unlock();
+#endif
+}
+
+typedef struct {
+    stt_handle_t stt;
+    stt_err_t err;
+    unsigned lost; /* blocks the recogniser could not take */
+} listen_t;
+
+static bool on_sound(const int16_t *pcm, void *ctx)
+{
+    listen_t *l = ctx;
+    l->err = stt_push(l->stt, pcm, AUDIO_BLOCK);
+    if (l->err == STT_ERR_OVERRUN) {
+        l->lost++;
+        return true;
     }
-    ESP_LOGI(TAG, "recorded %u ms in %lld ms, rms=%d, clipped=%u, worst UI gap %" PRIu32 " ms",
-             (unsigned)(n * 1000 / AUDIO_RATE), t / 1000, audio_rms(pcm, n), clipped, s_worst_gap);
-    s_worst_gap = 0;
-    show(PET_SPEAKING);
-    audio_play(pcm, n, show_mouth);
-    ESP_LOGI(TAG, "played back, worst UI gap %" PRIu32 " ms", s_worst_gap);
-    s_worst_gap = 0;
+    return l->err == STT_OK;
+}
+
+/* Listen while the face is held, then repeat the words. */
+static void echo(void)
+{
+    static char text[STT_TEXT_MAX];
+    stt_config_t config = STT_CONFIG_DEFAULT();
+    config.helper_core = 1; /* this task runs on core 0 */
+    listen_t l = {0};
+    int64_t t0 = esp_timer_get_time();
+    stt_err_t err = stt_open(&config, &l.stt);
+    if (err != STT_OK) {
+        ESP_LOGE(TAG, "speech recognition unavailable: %s", stt_err_name(err));
+        say(SORRY);
+        return;
+    }
+    int64_t opened = esp_timer_get_time();
+    show(PET_LISTENING);
+    size_t n = audio_listen(STT_MAX_AUDIO_MS * (AUDIO_RATE / 1000), &s_holding, on_sound, &l);
+    int64_t released = esp_timer_get_time();
+    show(PET_THINKING);
+    memory_log("recogniser open");
+
+    stt_stats_t st;
+    err = stt_transcribe(l.stt, text, sizeof(text), &st);
+    int64_t done = esp_timer_get_time();
+    stt_close(l.stt);
+    ESP_LOGI(TAG, "listened %u ms (open %lld ms, lost %u blocks), recognised in %lld ms: %s, rms=%u peak=%u",
+             (unsigned)(n * 1000 / AUDIO_RATE), (opened - t0) / 1000, l.lost, (done - released) / 1000,
+             stt_err_name(err), (unsigned)st.audio_rms, (unsigned)st.audio_peak);
+    bool heard = err == STT_OK && text[0];
+    show_transcript(heard ? text : "(nothing)");
+    int64_t speech = say(heard ? text : SORRY);
+    memset(text, 0, sizeof(text));
+    ESP_LOGI(TAG, "release to speech: %lld ms", speech ? (speech - released) / 1000 : -1);
 }
 
 void app_main(void)
 {
     s_start = xSemaphoreCreateBinary();
-    int16_t *pcm = heap_caps_malloc(MAX_SECONDS * AUDIO_RATE * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    if (!s_start || !pcm || bsp_display_start() == NULL) {
+    if (!s_start || bsp_display_start() == NULL) {
         ESP_LOGE(TAG, "Startup failed");
         return;
     }
@@ -163,6 +210,13 @@ void app_main(void)
     lv_obj_t *screen = lv_screen_active();
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
     s_pet->create(screen);
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+    s_transcript = lv_label_create(screen);
+    lv_obj_set_width(s_transcript, 280);
+    lv_obj_set_style_text_align(s_transcript, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(s_transcript, LV_ALIGN_TOP_MID, 0, 40);
+    lv_label_set_text(s_transcript, "");
+#endif
     s_sleep_timer = lv_timer_create(fall_asleep, PEEK_MS, NULL);
     lv_timer_pause(s_sleep_timer);
     lv_timer_create(ui_tick, TICK_MS, NULL);
@@ -177,7 +231,7 @@ void app_main(void)
     lv_obj_add_event_cb(screen, on_touch, LV_EVENT_ALL, NULL);
     bsp_display_unlock();
     s_worst_gap = 0;
-    ESP_LOGI(TAG, "%s is ready: tap to hear a line, hold to record", s_pet->name);
+    ESP_LOGI(TAG, "%s is ready: tap to hear a line, hold to talk", s_pet->name);
     unsigned line = 0;
 
     while (true) {
@@ -187,10 +241,12 @@ void app_main(void)
             continue;
         }
         if (s_held) {
-            echo(pcm);
+            echo();
         } else {
             say(s_lines[line++ % (sizeof(s_lines) / sizeof(s_lines[0]))]);
         }
+        ESP_LOGI(TAG, "worst UI gap %" PRIu32 " ms", s_worst_gap);
+        s_worst_gap = 0;
         memory_log("after interaction");
         show(PET_ASLEEP);
         s_busy = false;

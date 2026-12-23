@@ -6,6 +6,8 @@ Firmware for a palm-sized electronic pet for a child. The round screen is the pe
 
 ```sh
 python3 components/tts/fetch_voice.py             # once: the build needs voice.bin
+components/stt/tools/fetch_model.sh               # once: speech recognition model
+tools/flash_model.sh /dev/cu.usbmodem101          # once per board, or if the model partition moves
 tools/idf.sh build                                # always use this, not a bare idf.py
 tools/idf.sh -p /dev/cu.usbmodem101 flash monitor
 ~/.espressif/python_env/idf5.5_py*_env/bin/python3 tools/board_log.py /dev/cu.usbmodem101 15
@@ -55,6 +57,8 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 
 - `main/main.c`: startup and the interaction loop.
 - `main/audio.c`: recording and playback. `main/selftest.c`: hardware checks, logged as `SELFTEST` lines.
+- `components/stt`: Conformer speech recognition, read from the `model` flash partition, which model.bin fills exactly. Moving it in `partitions.csv` means flashing the model again.
+- `sdkconfig.dev`: developer build that shows and logs the transcript. Never use it for the child's toy.
 - `components/tts`: SVOX Pico voice, read from the `voice` flash partition. Works, but the user finds it too robotic.
 - `main/pet.h`: the interface every pet implements. `main/pets/`: one file per pet.
 
@@ -79,7 +83,7 @@ Rules that are easy to break:
 - Conformer engine ([conformer-stt-s3](https://github.com/lspr98/conformer-stt-s3)): Apache-2.0, weights CC-BY-4.0. SVOX Pico: Apache-2.0. Both can be used with their notices kept.
 - [esp_ai](https://github.com/iamankushpandit/esp_ai) wrapper code is GPL-3.0. Read it for ideas; do not copy it unless the user decides LumiOS should be GPL.
 - Oído: code GPL-3.0, models non-commercial. Ask the user before using it.
-- Ito voice: code GPL-3.0, voices non-commercial. The user chose it on 2026-12-23 for personal use only. Its files need the user's own Hugging Face login and must never be committed.
+- Ito voice: code GPL-3.0, voices non-commercial. The user chose it on 2026-12-23 for personal use only. Pip uses the female voice played 15% faster and higher (24 kHz audio at 27.6 kHz). Its files need the user's own Hugging Face login and must never be committed.
 
 ## Reporting
 

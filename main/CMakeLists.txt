@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.c" "audio.c" "selftest.c" "pets/pip.c"
+    SRCS "main.c" "audio.c" "display.c" "selftest.c" "speech_gate.c" "pets/pip.c"
     INCLUDE_DIRS "."
 )
 

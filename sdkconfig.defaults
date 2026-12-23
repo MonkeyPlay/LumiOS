@@ -19,6 +19,9 @@ CONFIG_FREERTOS_HZ=1000
 # Logs over the USB-C port
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
+# Screen: pieces of picture in internal RAM at once, see main/display.c
+CONFIG_BSP_LCD_TRANS_QUEUE_DEPTH=2
+
 # LVGL
 CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y

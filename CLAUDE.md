@@ -59,6 +59,8 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 - `main/audio.c`: recording and playback. `main/selftest.c`: hardware checks, logged as `SELFTEST` lines.
 - `components/stt`: Conformer speech recognition, read from the `model` flash partition, which model.bin fills exactly. Moving it in `partitions.csv` means flashing the model again.
 - `sdkconfig.dev`: developer build that shows and logs the transcript. Never use it for the child's toy.
+- `main/speech_gate.c`: passes only speech to the recogniser, since the wait grows with what it gets. Host test in `main/host_test/`.
+- `main/display.c`: starts the screen. Do not go back to `bsp_display_start()`: its redraws need up to 47 KB of internal RAM and fail while the recogniser is open.
 - `components/tts`: SVOX Pico voice, read from the `voice` flash partition. Works, but the user finds it too robotic.
 - `main/pet.h`: the interface every pet implements. `main/pets/`: one file per pet.
 

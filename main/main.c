@@ -1,9 +1,11 @@
 /* Offline echo: hold the face and speak, release, and Pip repeats the words in its
  * own voice. A tap makes Pip say a line. Nothing is stored or sent. */
 #include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 #include "audio.h"
 #include "bsp/esp-bsp.h"
+#include "display.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -11,11 +13,13 @@
 #include "freertos/task.h"
 #include "pet.h"
 #include "selftest.h"
+#include "speech_gate.h"
 #include "stt.h"
 #include "tts.h"
 
 #define PEEK_MS     2500
 #define VOLUME      70
+#define LISTEN_MAX_MS 12000 /* silence included; the recogniser takes 8.28 s of speech */
 #define TICK_MS     30
 #define PIP_PITCH   100
 #define PIP_SPEED   90
@@ -149,9 +153,14 @@ typedef struct {
     stt_handle_t stt;
     stt_err_t err;
     unsigned lost; /* blocks the recogniser could not take */
+    speech_gate_t *gate;
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+    uint16_t levels[LISTEN_MAX_MS / 20]; /* loudness only, to tune the speech gate */
+    int blocks;
+#endif
 } listen_t;
 
-static bool on_sound(const int16_t *pcm, void *ctx)
+static bool on_speech_heard(const int16_t *pcm, void *ctx)
 {
     listen_t *l = ctx;
     l->err = stt_push(l->stt, pcm, AUDIO_BLOCK);
@@ -162,34 +171,63 @@ static bool on_sound(const int16_t *pcm, void *ctx)
     return l->err == STT_OK;
 }
 
+static bool on_sound(const int16_t *pcm, void *ctx)
+{
+    listen_t *l = ctx;
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+    if (l->blocks < LISTEN_MAX_MS / 20) {
+        l->levels[l->blocks++] = speech_gate_level(pcm);
+    }
+#endif
+    return speech_gate_push(l->gate, pcm, on_speech_heard, l);
+}
+
+_Static_assert(GATE_BLOCK == AUDIO_BLOCK, "the gate takes whole microphone blocks");
+
 /* Listen while the face is held, then repeat the words. */
 static void echo(void)
 {
     static char text[STT_TEXT_MAX];
     stt_config_t config = STT_CONFIG_DEFAULT();
     config.helper_core = 1; /* this task runs on core 0 */
-    listen_t l = {0};
+    listen_t l = {.gate = heap_caps_calloc(1, sizeof(speech_gate_t), MALLOC_CAP_SPIRAM)};
+    if (!l.gate) {
+        ESP_LOGE(TAG, "no memory to listen");
+        say(SORRY);
+        return;
+    }
     int64_t t0 = esp_timer_get_time();
     stt_err_t err = stt_open(&config, &l.stt);
     if (err != STT_OK) {
         ESP_LOGE(TAG, "speech recognition unavailable: %s", stt_err_name(err));
+        heap_caps_free(l.gate);
         say(SORRY);
         return;
     }
     int64_t opened = esp_timer_get_time();
     show(PET_LISTENING);
-    size_t n = audio_listen(STT_MAX_AUDIO_MS * (AUDIO_RATE / 1000), &s_holding, on_sound, &l);
+    size_t n = audio_listen(LISTEN_MAX_MS * (AUDIO_RATE / 1000), &s_holding, on_sound, &l);
     int64_t released = esp_timer_get_time();
     show(PET_THINKING);
+    int background = l.gate->floor;
+    speech_gate_reset(l.gate); /* wipe the sound it holds */
+    heap_caps_free(l.gate);
     memory_log("recogniser open");
 
     stt_stats_t st;
     err = stt_transcribe(l.stt, text, sizeof(text), &st);
     int64_t done = esp_timer_get_time();
     stt_close(l.stt);
-    ESP_LOGI(TAG, "listened %u ms (open %lld ms, lost %u blocks), recognised in %lld ms, words %u ms: %s, rms=%u peak=%u",
-             (unsigned)(n * 1000 / AUDIO_RATE), (opened - t0) / 1000, l.lost, (done - released) / 1000,
+    ESP_LOGI(TAG, "listened %u ms, speech %u ms, background %d (open %lld ms, lost %u blocks), recognised in %lld ms, words %u ms: %s, rms=%u peak=%u",
+             (unsigned)(n * 1000 / AUDIO_RATE), (unsigned)st.audio_ms, background, (opened - t0) / 1000, l.lost, (done - released) / 1000,
              (unsigned)st.decode_ms, stt_err_name(err), (unsigned)st.audio_rms, (unsigned)st.audio_peak);
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+    printf("LEVELS");
+    for (int i = 0; i < l.blocks; i++) {
+        printf(" %u", l.levels[i]);
+    }
+    printf("\n");
+#endif
     bool heard = err == STT_OK && text[0];
     show_transcript(heard ? text : "(nothing)");
     int64_t speech = say(heard ? text : SORRY);
@@ -200,7 +238,7 @@ static void echo(void)
 void app_main(void)
 {
     s_start = xSemaphoreCreateBinary();
-    if (!s_start || bsp_display_start() == NULL) {
+    if (!s_start || display_start() == NULL) {
         ESP_LOGE(TAG, "Startup failed");
         return;
     }

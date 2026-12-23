@@ -1,9 +1,11 @@
 #include "selftest.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <unistd.h>
 #include "audio.h"
+#include "speech_gate.h"
 #include "bsp/esp-bsp.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -78,9 +80,15 @@ static void test_audio(void)
             lo = quiet[i] < lo ? quiet[i] : lo;
             hi = quiet[i] > hi ? quiet[i] : hi;
         }
+        int low = INT_MAX, high = 0; /* background on the speech gate's scale */
+        for (size_t i = 0; i + GATE_BLOCK <= nq; i += GATE_BLOCK) {
+            int level = speech_gate_level(quiet + i);
+            low = level < low ? level : low;
+            high = level > high ? level : high;
+        }
         float before = tone_level(quiet, nq, TONE_HZ), during = tone_level(heard, nh, TONE_HZ);
-        ESP_LOGI(TAG, "mic: %s (room rms=%d range=%d..%d)", hi > lo ? "PASS" : "FAIL no signal",
-                 audio_rms(quiet, nq), lo, hi);
+        ESP_LOGI(TAG, "mic: %s (room rms=%d range=%d..%d level=%d..%d)", hi > lo ? "PASS" : "FAIL no signal",
+                 audio_rms(quiet, nq), lo, hi, low, high);
         ESP_LOGI(TAG, "speaker: %s (1 kHz level %.1f quiet, %.1f during tone; %u samples in %lld ms)",
                  during > 10 * before && during > 20 ? "HEARD" : "NOT HEARD", before, during,
                  (unsigned)nh, t / 1000);

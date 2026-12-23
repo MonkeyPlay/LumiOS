@@ -15,6 +15,32 @@ stt_close(stt);
 - Call it on the other core than `helper_core`. Keep `helper_priority` below the audio and display tasks.
 - The component logs nothing, and clears the recording after each utterance.
 
+## From scores to text
+
+The model scores 1024 pieces of words every 40 ms. Its best guess alone often is not a word ("wistors", "strawry"), although the right word scores only slightly worse. The decoder in [src/stt_decoder.cpp](src/stt_decoder.cpp) therefore keeps 24 candidate sentences and prefers those made of the 10,000 words in `src/stt_lm.bin`, in a likely order (50,000 word pairs).
+
+- Other words are still possible, but need clearer speech. Put names into `extra_words` of the configuration, for example `"pip lumi emma"`; the default is `STT_EXTRA_WORDS`.
+- The list leaves out offensive words. Clearly spoken ones can still come through as unknown words, so the text is not filtered.
+- `.decoder = STT_DECODER_GREEDY` gives the best guess alone, for comparison.
+- If the decoder cannot run, the text comes from the best guess alone.
+
+Word error rate, computer voices, measured on a Mac:
+
+| | Greedy | Beam |
+|---|---|---|
+| Development set (64 sentences, 192 clips): clean | 34.3% | 24.8% |
+| simulated room | 38.5% | 27.5% |
+| strong noise | 51.3% | 39.4% |
+| Test set (8 sentences, 32 clips): clean | 14.4% | 5.9% |
+| simulated room | 12.2% | 9.6% |
+| strong noise | 22.9% | 16.5% |
+
+The weights in `src/stt_decoder.h` were tuned on the development set ([tools/dev_sentences.txt](tools/dev_sentences.txt)), so only the test set is independent, and it is small. It was looked at once before the children's stories were added to the word list, so its numbers may be slightly too good. Neither contains a real child's voice.
+
+The word list costs 293 KB of flash. The decoder uses 3.3 KB of the internal block and up to 20 KB of the PSRAM work area, both already there, and 3 KB more PSRAM for the extra words. Its time on the toy is not measured yet: `decode_ms` in the statistics, estimated at 50 to 100 ms for 4 s of audio.
+
+`tools/build_lm.sh` makes `src/stt_lm.bin` again.
+
 ## Memory
 
 | | Partition | File |

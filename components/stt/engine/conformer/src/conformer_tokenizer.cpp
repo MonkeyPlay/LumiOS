@@ -1,4 +1,5 @@
-// Modified for LumiOS: the text goes to a bounded buffer instead of std::string.
+// Modified for LumiOS: the text goes to a bounded buffer instead of std::string, and the
+// pieces are also available to the beam search.
 #include "conformer_tokenizer.h"
 
 #include <array>
@@ -7,9 +8,6 @@
 
 namespace conformer
 {
-    // Blank token for CTC-decoding
-    static constexpr uint32_t kBlankToken{1024};
-
     // Vocabulary of the conformer
     static constexpr std::array<const char *, 1024> kVocabulary{
         " ⁇ ", "s", " the", " a", "t", " to", " and", " i", " of", "\'", "ed", " in", "d", "ing",
@@ -113,9 +111,29 @@ namespace conformer
         " insurance", " proposal", " doubt", " strength", " difference", " stood", " implement",
         " economy", " detail", " umhum", " restaurant", " collect", " global", " broke", "q"};
 
+    const char *Piece(const uint32_t token) { return kVocabulary.at(token); }
+
+    void Write(const uint32_t token, char *buffer, const size_t buffer_size, size_t &length, size_t &required, bool &full)
+    {
+        const char *piece{Piece(token)};
+        if (required == 0 && piece[0] == ' ')
+        {
+            piece++;
+        }
+        const size_t n{std::strlen(piece)};
+        // Once a piece was dropped nothing may follow it
+        full = full || length + n + 1 > buffer_size;
+        if (!full)
+        {
+            std::memcpy(buffer + length, piece, n);
+            length += n;
+            buffer[length] = '\0';
+        }
+        required += n;
+    }
+
     size_t Decode(const tlib::TensorView<uint32_t> &tokens, char *buffer, const size_t buffer_size)
     {
-        // TODO: Could potentially increase accuracy through beam-search
         assert(tokens.Dim() == 1);
         assert(buffer_size > 0);
 
@@ -123,30 +141,17 @@ namespace conformer
         size_t length{0};
         size_t required{0};
         bool full{false};
+        buffer[0] = '\0';
 
         uint32_t prev_token{kBlankToken};
         for (uint32_t i = 0; i < tokens.Numel(); i++)
         {
             if (token_data[i] != prev_token && token_data[i] < kBlankToken)
             {
-                const char *piece{kVocabulary.at(token_data[i])};
-                if (length == 0 && piece[0] == ' ')
-                {
-                    piece++;
-                }
-                const size_t n{std::strlen(piece)};
-                // Once a piece was dropped nothing may follow it
-                full = full || length + n + 1 > buffer_size;
-                if (!full)
-                {
-                    std::memcpy(buffer + length, piece, n);
-                    length += n;
-                }
-                required += n;
+                Write(token_data[i], buffer, buffer_size, length, required, full);
             }
             prev_token = token_data[i];
         }
-        buffer[length] = '\0';
         return required;
     }
 

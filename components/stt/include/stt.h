@@ -46,6 +46,14 @@ typedef enum {
     STT_MODEL_FILE,       // file streamed through PSRAM, location = path, e.g. on microSD
 } stt_model_source_t;
 
+typedef enum {
+    STT_DECODER_BEAM,     // prefers sentences made of known words
+    STT_DECODER_GREEDY,   // the most likely letters, for comparison
+} stt_decoder_t;
+
+// Names the decoder should know, see extra_words
+#define STT_EXTRA_WORDS   "pip lumi capybara"
+
 typedef struct {
     stt_model_source_t source;
     const char *location;
@@ -55,6 +63,10 @@ typedef struct {
     int helper_core;         // 0 or 1. Call stt_transcribe() on the other core. -1 = the
                              // core that does not call stt_open()
     int helper_priority;     // keep below the audio task and the display task
+    stt_decoder_t decoder;
+    const char *extra_words; // for the beam decoder: words, such as names, that are likely to
+                             // be said. Separated by spaces, letters and ' only; others are
+                             // skipped. About 500 letters in total. Copied. May be NULL
 } stt_config_t;
 
 #define STT_CONFIG_DEFAULT() {           \
@@ -65,6 +77,8 @@ typedef struct {
     .input_gain = 1.0f,                  \
     .helper_core = -1,                   \
     .helper_priority = 3,                \
+    .decoder = STT_DECODER_BEAM,         \
+    .extra_words = STT_EXTRA_WORDS,      \
 }
 
 typedef struct {
@@ -81,6 +95,7 @@ typedef struct {
     uint32_t audio_rms;           // level of the input, full scale is 32767
     uint32_t audio_peak;
     uint32_t text_length;         // of the complete text, larger than the buffer if cut off
+    uint32_t decode_ms;           // part of transcribe_ms spent turning scores into text
 } stt_stats_t;
 
 typedef struct stt_recogniser *stt_handle_t;

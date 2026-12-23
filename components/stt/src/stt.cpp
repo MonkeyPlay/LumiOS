@@ -16,6 +16,8 @@
 #include <tlib_ops.h>
 #include <tlib_parallel.h>
 
+#include "stt_decoder.h"
+#include "stt_lm_data.h"
 #include "stt_model.h"
 #include "stt_port.h"
 
@@ -131,6 +133,8 @@ struct stt_recogniser
     uint64_t square_sum;
     uint32_t peak;
     int64_t last_yield_us;
+
+    speech::ExtraWords extra_words;
 };
 
 namespace speech
@@ -281,6 +285,7 @@ namespace speech
                          (config->source == STT_MODEL_PARTITION || config->source == STT_MODEL_FILE) &&
                          config->max_audio_ms >= 360 && config->max_audio_ms <= STT_MAX_AUDIO_MS &&
                          config->sram_bytes >= STT_SRAM_MIN && config->input_gain > 0.0f &&
+                         (config->decoder == STT_DECODER_BEAM || config->decoder == STT_DECODER_GREEDY) &&
                          config->helper_core >= -1 && config->helper_core <= 1 && config->helper_priority >= 1};
         return valid ? STT_OK : STT_ERR_ARG;
     }
@@ -297,6 +302,25 @@ namespace speech
         return PsramPool(Chunks(config)) + sizeof(stt_recogniser) + (kRingSamples + kWindow) * sizeof(int16_t) +
                MaxRows(Chunks(config)) * conformer::kEmbeddingDimension * sizeof(float) +
                (config.source == STT_MODEL_FILE ? ModelStore::FilePsram() : 0);
+    }
+
+    // Turns the scores into text, then wipes them. Returns the length of the complete text.
+    static size_t DecodeText(const stt_recogniser *h, const tlib::Tensor<float> &logits, char *text, const size_t text_size)
+    {
+        int32_t length{-1};
+        LanguageModel lm;
+        if (h->config.decoder == STT_DECODER_BEAM && lm.Open(kLanguageModelData, LanguageModelSize()))
+        {
+            length = BeamDecode(logits.DataImm(), logits.Shape(0), lm, h->extra_words, DecoderWeights{}, text, text_size);
+        }
+        if (length < 0)
+        {
+            const auto tokens = tlib::ops::argmax(logits);
+            length = conformer::Decode(tokens, text, text_size);
+            std::memset(tokens.Data(), 0, tokens.Bytes());
+        }
+        std::memset(logits.Data(), 0, logits.Bytes());
+        return length;
     }
 
     static stt_err_t OpenAll(stt_recogniser *h)
@@ -399,6 +423,8 @@ extern "C" stt_err_t stt_open(const stt_config_t *config, stt_handle_t *out)
     auto *h = new (memory) stt_recogniser(config->input_gain);
     h->config = *config;
     h->max_samples = config->max_audio_ms * (STT_SAMPLE_RATE / 1000);
+    h->extra_words.Add(config->extra_words);
+    h->config.extra_words = nullptr; // not kept: it may not live as long as h
     err = OpenAll(h);
     if (err != STT_OK)
     {
@@ -452,6 +478,7 @@ extern "C" stt_err_t stt_transcribe(stt_handle_t h, char *text, const size_t tex
     h->last_yield_us = start;
     const int64_t waited{g_model.wait_us};
     size_t text_length{0};
+    int64_t decode_us{0};
     stt_err_t err{STT_OK};
 
     Drain();
@@ -471,7 +498,9 @@ extern "C" stt_err_t stt_transcribe(stt_handle_t h, char *text, const size_t tex
         }
         if (err == STT_OK)
         {
-            text_length = conformer::Decode(tlib::ops::argmax(logits), text, text_size);
+            const int64_t decode_start{port::NowUs()};
+            text_length = DecodeText(h, logits, text, text_size);
+            decode_us = port::NowUs() - decode_start;
         }
     }
 
@@ -491,6 +520,7 @@ extern "C" stt_err_t stt_transcribe(stt_handle_t h, char *text, const size_t tex
         stats->audio_rms = samples > 0 ? std::sqrt(static_cast<float>(h->square_sum / samples)) : 0;
         stats->audio_peak = h->peak;
         stats->text_length = text_length;
+        stats->decode_ms = decode_us / 1000;
     }
     Clear(h);
     return err;

@@ -1,5 +1,5 @@
 // Transcribes WAV files on the computer with the same code as on the toy, except for the
-// SIMD kernels.   stt_cli [-f] [-s sram_kb] model.bin a.wav ...
+// SIMD kernels.   stt_cli [-f] [-s sram_kb] [-d] model.bin a.wav ...   (-d: greedy decoder)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -54,10 +54,12 @@ int main(int argc, char **argv)
             config.sram_bytes = atoi(argv[++i]) * 1024;
         else if (strcmp(argv[i], "-g") == 0 && i + 1 < argc)
             config.input_gain = atof(argv[++i]);
+        else if (strcmp(argv[i], "-d") == 0)
+            config.decoder = STT_DECODER_GREEDY;
     }
     if (i + 1 >= argc)
     {
-        fprintf(stderr, "usage: stt_cli [-f] [-s sram_kb] [-g gain] model.bin a.wav ...\n");
+        fprintf(stderr, "usage: stt_cli [-f] [-s sram_kb] [-g gain] [-d] model.bin a.wav ...\n");
         return 2;
     }
     config.location = argv[i++];

@@ -131,10 +131,10 @@ static bool run_clip(stt_handle_t h, const clip_t *clip, const char *label, bool
         s_failures++;
         return false;
     }
-    SAY("%s audio=%" PRIu32 "ms transcribe=%" PRIu32 "ms preencode=%" PRIu32 "ms slowest_chunk=%" PRIu32
+    SAY("%s audio=%" PRIu32 "ms transcribe=%" PRIu32 "ms preencode=%" PRIu32 "ms decode=%" PRIu32 "ms slowest_chunk=%" PRIu32
         "ms model_wait=%" PRIu32 "ms sram=%" PRIu32 "/%" PRIu32 " psram=%" PRIu32 "/%" PRIu32 " helper_stack_free=%" PRIu32
         " rms=%" PRIu32 " peak=%" PRIu32,
-        label, t.audio_ms, t.transcribe_ms, t.preencode_ms, t.preencode_max_ms, t.model_wait_ms, t.sram_peak, t.sram_total,
+        label, t.audio_ms, t.transcribe_ms, t.preencode_ms, t.decode_ms, t.preencode_max_ms, t.model_wait_ms, t.sram_peak, t.sram_total,
         t.psram_peak, t.psram_total, t.helper_stack_free, t.audio_rms, t.audio_peak);
     SAY("  text: \"%s\"%s", text, !judge ? "" : same_text(clip->expected, text) ? " (exact)" : " (differs)");
     return true;
@@ -313,6 +313,9 @@ void app_main(void)
 
     test_errors();
     run_all_clips(&config, "flash");
+    config.decoder = STT_DECODER_GREEDY;
+    run_all_clips(&config, "greedy");
+    config.decoder = STT_DECODER_BEAM;
     sweep_sram();
     test_repeats();
 

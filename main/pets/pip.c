@@ -100,12 +100,26 @@ static void blend(layer_t *l, int px, int py, float outside, uint32_t color)
     p[3] = (uint8_t)(total * 255 + 0.5f);
 }
 
+/* The pixels of a layer that a shape between two art positions can touch. Skipping the rest
+ * keeps start-up short. */
+static lv_area_t touched(const layer_t *l, float x0, float y0, float x1, float y1)
+{
+    return (lv_area_t){
+        .x1 = LV_MAX(0, (int)floorf(PX(x0 - l->x)) - 2),
+        .y1 = LV_MAX(0, (int)floorf(PX(y0 - l->y)) - 2),
+        .x2 = LV_MIN((int)l->dsc.header.w - 1, (int)ceilf(PX(x1 - l->x)) + 2),
+        .y2 = LV_MIN((int)l->dsc.header.h - 1, (int)ceilf(PX(y1 - l->y)) + 2),
+    };
+}
+
 /* An ellipse turned by `deg`. The lower half may have its own height, for egg shapes. */
 static void paint_egg(layer_t *l, float cx, float cy, float rx, float up, float down, float deg, uint32_t color)
 {
     float cs = cosf(deg * 0.0174533f), sn = sinf(deg * 0.0174533f);
-    for (int py = 0; py < l->dsc.header.h; py++) {
-        for (int px = 0; px < l->dsc.header.w; px++) {
+    float reach = LV_MAX(rx, LV_MAX(up, down));
+    lv_area_t box = touched(l, cx - reach, cy - reach, cx + reach, cy + reach);
+    for (int py = box.y1; py <= box.y2; py++) {
+        for (int px = box.x1; px <= box.x2; px++) {
             pt_t p = art_at(l, px, py);
             float dx = p.x - cx, dy = p.y - cy;
             float u = dx * cs + dy * sn, v = dy * cs - dx * sn, ry = v < 0 ? up : down;
@@ -142,6 +156,7 @@ static void paint_stroke(layer_t *l, pt_t a, pt_t mid, pt_t b, float ra, float r
 {
     enum { STEPS = 16 };
     float x[STEPS + 1], y[STEPS + 1], r[STEPS + 1], radius, from = 0, sweep = 0;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     pt_t c;
     bool curved = circle_through(a, mid, b, &c, &radius);
     if (curved) {
@@ -157,9 +172,12 @@ static void paint_stroke(layer_t *l, pt_t a, pt_t mid, pt_t b, float ra, float r
         x[i] = curved ? c.x + radius * cosf(from + sweep * t) : a.x + (b.x - a.x) * t;
         y[i] = curved ? c.y + radius * sinf(from + sweep * t) : a.y + (b.y - a.y) * t;
         r[i] = wa * ra + wm * rmid + wb * rb;
+        x0 = LV_MIN(x0, x[i] - r[i]), x1 = LV_MAX(x1, x[i] + r[i]);
+        y0 = LV_MIN(y0, y[i] - r[i]), y1 = LV_MAX(y1, y[i] + r[i]);
     }
-    for (int py = 0; py < l->dsc.header.h; py++) {
-        for (int px = 0; px < l->dsc.header.w; px++) {
+    lv_area_t box = touched(l, x0, y0, x1, y1);
+    for (int py = box.y1; py <= box.y2; py++) {
+        for (int px = box.x1; px <= box.x2; px++) {
             pt_t p = art_at(l, px, py);
             float best = 1e9f;
             for (int i = 0; i < STEPS; i++) {

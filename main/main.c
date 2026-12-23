@@ -187,9 +187,9 @@ static void echo(void)
     err = stt_transcribe(l.stt, text, sizeof(text), &st);
     int64_t done = esp_timer_get_time();
     stt_close(l.stt);
-    ESP_LOGI(TAG, "listened %u ms (open %lld ms, lost %u blocks), recognised in %lld ms: %s, rms=%u peak=%u",
+    ESP_LOGI(TAG, "listened %u ms (open %lld ms, lost %u blocks), recognised in %lld ms, words %u ms: %s, rms=%u peak=%u",
              (unsigned)(n * 1000 / AUDIO_RATE), (opened - t0) / 1000, l.lost, (done - released) / 1000,
-             stt_err_name(err), (unsigned)st.audio_rms, (unsigned)st.audio_peak);
+             (unsigned)st.decode_ms, stt_err_name(err), (unsigned)st.audio_rms, (unsigned)st.audio_peak);
     bool heard = err == STT_OK && text[0];
     show_transcript(heard ? text : "(nothing)");
     int64_t speech = say(heard ? text : SORRY);

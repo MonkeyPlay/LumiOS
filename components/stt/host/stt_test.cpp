@@ -129,6 +129,30 @@ static void TestOddLengths(const std::string &model, stt_model_source_t source)
     CHECK(g_live_objects == 0);
 }
 
+static void TestDecoderSetting(const std::string &model)
+{
+    stt_config_t config{Config(model, STT_MODEL_PARTITION)};
+    stt_handle_t h;
+    char text[STT_TEXT_MAX];
+    for (stt_decoder_t decoder : {STT_DECODER_BEAM, STT_DECODER_GREEDY})
+    {
+        for (const char *words : {static_cast<const char *>(nullptr), "", "pip emma", "r2d2"})
+        {
+            config.decoder = decoder;
+            std::string copy{words != nullptr ? words : ""};
+            config.extra_words = words != nullptr ? copy.c_str() : nullptr;
+            CHECK(stt_open(&config, &h) == STT_OK);
+            copy.assign(copy.size(), 'x'); // the caller's text need not live on
+            stt_stats_t stats;
+            CHECK(PushNoise(h, 40000) == STT_OK);
+            CHECK(stt_transcribe(h, text, sizeof(text), &stats) == STT_OK && stats.text_length == strlen(text));
+            CHECK(stats.decode_ms <= stats.transcribe_ms);
+            stt_close(h);
+            CHECK(g_live_objects == 0);
+        }
+    }
+}
+
 static void TestAllocationFailures(const std::string &model, stt_model_source_t source)
 {
     const stt_config_t config{Config(model, source)};
@@ -226,6 +250,7 @@ int main(int argc, char **argv)
     TestAllocationFailures(model, STT_MODEL_PARTITION);
     TestAllocationFailures(model, STT_MODEL_FILE);
     TestBadModels(model, argv[2]);
+    TestDecoderSetting(model);
     TestOddLengths(model, STT_MODEL_PARTITION);
     TestOddLengths(model, STT_MODEL_FILE);
     TestEveryLength(model);

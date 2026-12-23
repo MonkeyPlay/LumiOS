@@ -32,6 +32,10 @@ esp_err_t audio_init(void)
     ESP_RETURN_ON_FALSE(esp_codec_dev_open(s_speaker, &fmt) == ESP_CODEC_DEV_OK, ESP_FAIL, TAG, "speaker open failed");
     ESP_RETURN_ON_FALSE(esp_codec_dev_open(s_mic, &fmt) == ESP_CODEC_DEV_OK, ESP_FAIL, TAG, "mic open failed");
     esp_codec_dev_set_in_gain(s_mic, MIC_GAIN_DB);
+    /* The first playback takes a buffer that is kept. Taken later, it would split the
+     * internal memory, and the recogniser could not open. */
+    static const int16_t silence[AUDIO_BLOCK];
+    audio_play(silence, AUDIO_BLOCK, NULL);
     return ESP_OK;
 }
 

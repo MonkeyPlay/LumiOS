@@ -7,6 +7,13 @@ menu "LumiOS"
             Shows what the child said until the next touch. Leave off in builds a
             child uses.
 
+    config LUMIOS_VOICE_ITO
+        bool "Speak with the Ito voice from the memory card"
+        default n
+        help
+            Needs the ito folder, which is not in the repository because of its licence,
+            and its voice data on the card. Use it through sdkconfig.ito.
+
     config LUMIOS_CHAT_USB
         bool "Answer through the relay on a computer connected by USB (developers only)"
         default n

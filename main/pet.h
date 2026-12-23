@@ -5,12 +5,15 @@
 typedef enum {
     PET_ASLEEP,
     PET_PEEKING,   /* one eye open: a tap */
+    PET_YAWNING,   /* waking from a nap; takes PET_YAWN_MS */
     PET_LISTENING, /* microphone is live */
     PET_THINKING,
     PET_SPEAKING,
     PET_SURPRISED,
     PET_LOVE, /* hearts for eyes; can speak at the same time */
 } pet_state_t;
+
+#define PET_YAWN_MS 1900
 
 /* A pet. To add one, implement this in pets/ and point main.c at it.
  * Every function must be called with the display lock held (LVGL callbacks

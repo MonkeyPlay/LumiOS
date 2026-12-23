@@ -62,10 +62,11 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 - `components/stt`: Conformer speech recognition, read from the `model` flash partition, which model.bin fills exactly. Moving it in `partitions.csv` means flashing the model again.
 - `sdkconfig.dev`: developer build that shows and logs the transcript. Never use it for the child's toy.
 - `main/chat.c`: conversation over the USB cable, only with `CONFIG_LUMIOS_CHAT_USB` (developer build) and while `tools/chat.sh` runs. `relay/claude.py` calls Claude; `relay/relay.py` calls DeepSeek, checks requests and answers and holds the prompt; `relay/usb.py` is the cable link.
-- Wi-Fi with TLS adds about 526 KB, and the app partition has about 120 KB free. It can go in once Ito on microSD replaces Pico and frees its 1.4 MB.
+- `main/voice.h`: what a voice offers. `main/voice_pico.c` is the default; `ito/voice.c` is used with `sdkconfig.ito`, which also switches to `partitions_ito.csv`. It loads `ito/female4.bin` (3.2 MB) from the microSD card into PSRAM at startup.
+- Wi-Fi with TLS adds about 526 KB. It fits only in the Ito build, whose app partition has about 1 MB free.
 - `main/speech_gate.c`: passes only speech to the recogniser, since the wait grows with what it gets. Host test in `main/host_test/`.
 - `main/display.c`: starts the screen. Do not go back to `bsp_display_start()`: its redraws need up to 47 KB of internal RAM and fail while the recogniser is open.
-- `components/tts`: SVOX Pico voice, read from the `voice` flash partition. Works, but the user finds it too robotic.
+- `components/tts`: SVOX Pico, read from the `voice` flash partition. The default voice, but the user finds it too robotic.
 - `main/pet.h`: the interface every pet implements. `main/pets/`: one file per pet.
 
 Rules that are easy to break:
@@ -74,13 +75,14 @@ Rules that are easy to break:
 - `bsp_display_lock()` returns `esp_err_t`, so success is 0, not true.
 - Internal RAM is the scarce resource. Put audio and models in PSRAM with `heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`, and log memory before and after each speech phase.
 - Listening, transcribing and speaking run one after another, and each returns its memory.
+- The recogniser and the Ito voice share one 64 KB internal block, `s_fast` in `main/main.c`, kept from startup. Do not take it per use: small blocks that are kept split the internal RAM, and then holding the face does not start listening.
 - `sdkconfig` is generated. Change `sdkconfig.defaults`, then delete `sdkconfig` and rebuild.
 
 ## Privacy and safety
 
 - Microphone audio never leaves the toy. Only text goes to the relay.
 - Never save or log audio or transcripts. The on-screen transcript is for developer builds only.
-- The microphone runs only while the face is held, and the red ring must show whenever it is on.
+- The microphone runs only while the face is held, and the listening face (big eyes, white arcs) must show whenever it is on, and only then. The user chose it instead of a red ring on 2026-12-23.
 - The DeepSeek key lives on the relay, never in firmware or git.
 - Online conversation is off until an adult turns it on.
 
@@ -89,7 +91,7 @@ Rules that are easy to break:
 - Conformer engine ([conformer-stt-s3](https://github.com/lspr98/conformer-stt-s3)): Apache-2.0, weights CC-BY-4.0. SVOX Pico: Apache-2.0. Both can be used with their notices kept.
 - [esp_ai](https://github.com/iamankushpandit/esp_ai) wrapper code is GPL-3.0. Read it for ideas; do not copy it unless the user decides LumiOS should be GPL.
 - Oído: code GPL-3.0, models non-commercial. Ask the user before using it.
-- Ito voice: code GPL-3.0, voices non-commercial. The user chose it on 2026-12-23 for personal use only. Pip will use the female voice at 1.25 times the pitch (24 kHz audio at 30 kHz), 10% slower, with 1.6 times the melody swing and a rising end, at volume 85. It is not in the firmware yet; the working test is outside the repo. Its files need the user's own Hugging Face login and must never be committed.
+- Ito voice: code GPL-3.0, voices non-commercial. The user chose it on 2026-12-23 for personal use only. It is the female voice at 1.25 times the pitch (24 kHz audio at 30 kHz), 10% slower, with 1.6 times the melody swing and a rising end, at volume 97. The code is in `ito/`, which git ignores because the GPL would then cover this public repository. Its files need the user's own Hugging Face login and must never be committed.
 
 ## Reporting
 

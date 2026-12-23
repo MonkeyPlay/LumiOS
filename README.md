@@ -17,7 +17,7 @@ tools/idf.sh -p /dev/cu.usbmodem101 flash monitor   # Ctrl+] exits the monitor
 
 If the board isn't detected, hold BOOT, tap RESET, then release BOOT.
 
-Tap the face and Pip says a line. Hold it and speak (red ring), then let go, and Pip repeats the words in its own voice. This all happens on the board, without Wi-Fi. Nothing is saved or sent in a normal build.
+Tap the face and Pip says a line. Hold it and speak while Pip looks at you with big eyes, then let go, and Pip repeats the words in its own voice. This all happens on the board, without Wi-Fi. Nothing is saved or sent in a normal build.
 
 To show the recognised words on the screen and in the log while developing, delete `sdkconfig` and build with:
 
@@ -26,6 +26,10 @@ SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev" tools/idf.sh build
 ```
 
 Delete `sdkconfig` again before making a normal build.
+
+## Another voice
+
+`main/voice.h` describes what a voice has to offer. The default is SVOX Pico. `sdkconfig.ito` selects [Ito](https://huggingface.co/lokutor-ai/ito) instead, read from the microSD card. Its code is GPL-3.0 and its voices are for non-commercial use only, so neither is in this repository and that build does not work without them.
 
 ## Talk with Pip (developer build)
 

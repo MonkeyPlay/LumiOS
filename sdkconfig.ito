@@ -1,0 +1,8 @@
+# Ito voice: add to SDKCONFIG_DEFAULTS after sdkconfig.defaults
+CONFIG_LUMIOS_VOICE_ITO=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_ito.csv"
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+# The voice data and the recogniser only fit together if constants stay in flash
+CONFIG_SPIRAM_XIP_FROM_PSRAM=n
+CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
+CONFIG_SPIRAM_RODATA=n

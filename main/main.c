@@ -18,21 +18,26 @@
 #include "selftest.h"
 #include "speech_gate.h"
 #include "stt.h"
-#include "tts.h"
+#include "voice.h"
+#include "yawn.h"
 
 #define PEEK_MS     2500
+#define NAP_MS      20000 /* after sleeping this long, Pip yawns when tapped */
 #define SURPRISE_MS 700
 #define LOVE_MS     1500 /* hearts stay this long after speaking */
-#define VOLUME      85
+#define VOLUME      97 /* 100 clips the loudest sounds of the Ito voice */
 #define LISTEN_MAX_MS 12000 /* silence included; the recogniser takes 8.28 s of speech */
 #define TICK_MS     30
-#define PIP_PITCH   100
-#define PIP_SPEED   90
 #define SORRY       "Hmm? Can you say that again?"
 #define LOST        "Oh, my thoughts floated away. Can you ask me again?"
 
 static const char *TAG = "lumios";
 static const pet_t *s_pet = &pet_pip;
+
+/* Internal RAM for the recogniser and the voice, which never run at the same time. It is
+ * kept, because later the free memory is too split for a block of this size. */
+static uint8_t *s_fast;
+#define FAST_BYTES STT_SRAM_DEFAULT
 
 static const char *const s_lines[] = {
     "I was just resting my whiskers.",
@@ -121,7 +126,7 @@ static void on_touch(lv_event_t *e)
 
 static pet_state_t s_speaking_face;
 
-static bool on_speech(const int16_t *pcm, size_t count, void *ctx)
+static void on_speech(const int16_t *pcm, size_t count, void *ctx)
 {
     int64_t *first = ctx;
     if (*first == 0) {
@@ -130,7 +135,6 @@ static bool on_speech(const int16_t *pcm, size_t count, void *ctx)
     }
     show_mouth(audio_level(pcm, count));
     audio_play(pcm, count, NULL); /* blocks, which paces the speech */
-    return true;
 }
 
 /* `face` is shown while speaking. Returns the time speech started, 0 if it did not. */
@@ -138,15 +142,9 @@ static int64_t say(const char *text, pet_state_t face)
 {
     s_speaking_face = face;
     int64_t start = esp_timer_get_time(), first = 0;
-    tts_t *tts;
-    tts_result_t result = tts_open(TTS_VOICE_PARTITION, "voice", &tts);
-    if (result == TTS_OK) {
-        result = tts_speak(tts, text, PIP_PITCH, PIP_SPEED, on_speech, &first);
-        tts_close(tts);
-    }
+    const char *result = voice_say(text, on_speech, &first);
     show_mouth(0);
-    ESP_LOGI(TAG, "spoke: %s, first audio after %lld ms", tts_result_name(result),
-             first ? (first - start) / 1000 : -1);
+    ESP_LOGI(TAG, "spoke: %s, first audio after %lld ms", result, first ? (first - start) / 1000 : -1);
     return first;
 }
 
@@ -160,6 +158,19 @@ static bool has_word(const char *text, const char *word)
         }
     }
     return false;
+}
+
+/* About PET_YAWN_MS long, like the movement. */
+static void yawn(void)
+{
+    static int16_t pcm[YAWN_BLOCK];
+    yawn_t sound = {0};
+    show(PET_YAWNING);
+    for (int i = 0; i < YAWN_BLOCKS; i++) {
+        yawn_next(&sound, pcm);
+        audio_play(pcm, YAWN_BLOCK, NULL); /* blocks, which paces it */
+    }
+    vTaskDelay(pdMS_TO_TICKS(PET_YAWN_MS - YAWN_BLOCKS * 20));
 }
 
 static void show_transcript(const char *text)
@@ -266,6 +277,8 @@ static void talk(void)
     char *text = s_text;
     stt_config_t config = STT_CONFIG_DEFAULT();
     config.helper_core = 1; /* this task runs on core 0 */
+    config.sram_block = s_fast;
+    config.sram_bytes = FAST_BYTES;
     listen_t l = {.gate = heap_caps_calloc(1, sizeof(speech_gate_t), MALLOC_CAP_SPIRAM)};
     if (!l.gate) {
         ESP_LOGE(TAG, "no memory to listen");
@@ -281,6 +294,11 @@ static void talk(void)
         return;
     }
     int64_t opened = esp_timer_get_time();
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+    bsp_display_lock(-1);
+    lv_label_set_text(s_transcript, ""); /* it would cover the face */
+    bsp_display_unlock();
+#endif
     show(PET_LISTENING);
     size_t n = audio_listen(LISTEN_MAX_MS * (AUDIO_RATE / 1000), &s_holding, on_sound, &l);
     int64_t released = esp_timer_get_time();
@@ -339,7 +357,16 @@ void app_main(void)
 
     ESP_ERROR_CHECK(audio_init());
     audio_set_volume(VOLUME);
-    selftest_run();
+    selftest_run(); /* mounts the memory card */
+    s_fast = heap_caps_aligned_alloc(64, FAST_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_fast) {
+        ESP_LOGE(TAG, "no internal memory for speech");
+        return;
+    }
+    if (!voice_init(s_fast, FAST_BYTES)) {
+        ESP_LOGE(TAG, "%s has no voice", s_pet->name);
+    }
+    memory_log("voice ready");
 
     bsp_display_lock(-1);
     lv_obj_add_event_cb(screen, on_touch, LV_EVENT_ALL, NULL);
@@ -352,6 +379,7 @@ void app_main(void)
     s_worst_gap = 0;
     ESP_LOGI(TAG, "%s is ready: tap to hear a line, hold to talk", s_pet->name);
     unsigned line = 0;
+    int64_t asleep_since = -NAP_MS * 1000LL;
 
     while (true) {
         if (xSemaphoreTake(s_start, pdMS_TO_TICKS(10000)) != pdTRUE) {
@@ -372,12 +400,16 @@ void app_main(void)
         if (s_held) {
             talk();
         } else {
+            if (esp_timer_get_time() - asleep_since > NAP_MS * 1000LL) {
+                yawn();
+            }
             say(s_lines[line++ % (sizeof(s_lines) / sizeof(s_lines[0]))], PET_SPEAKING);
         }
         ESP_LOGI(TAG, "worst UI gap %" PRIu32 " ms", s_worst_gap);
         s_worst_gap = 0;
         memory_log("after interaction");
         show(PET_ASLEEP);
+        asleep_since = esp_timer_get_time();
         s_busy = false;
     }
 }

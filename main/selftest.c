@@ -1,5 +1,6 @@
 #include "selftest.h"
 
+#include <fcntl.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -131,25 +132,24 @@ static void test_sd(void)
     }
     fclose(f);
     int64_t t1 = esp_timer_get_time();
-    f = fopen(SD_TEST, "rb");
-    if (f) {
-        setvbuf(f, NULL, _IONBF, 0);
-    }
-    for (int i = 0; f && i < SD_TEST_LEN / 16384; i++) {
-        ok &= fread(buf, 1, 16384, f) == 16384;
+    int fd = open(SD_TEST, O_RDONLY); /* fread without a buffer would go byte by byte */
+    int64_t reading = 0;
+    ok &= fd >= 0;
+    for (int i = 0; ok && i < SD_TEST_LEN / 16384; i++) {
+        int64_t t = esp_timer_get_time();
+        ok &= read(fd, buf, 16384) == 16384;
+        reading += esp_timer_get_time() - t;
         for (int j = 0; j < 16384; j++) {
             ok &= buf[j] == (uint8_t)(i * 31 + j);
         }
     }
-    int64_t t2 = esp_timer_get_time();
-    ok &= f != NULL;
-    if (f) {
-        fclose(f);
+    if (fd >= 0) {
+        close(fd);
     }
     unlink(SD_TEST);
     free(buf);
     ESP_LOGI(TAG, "sd: %s write=%lld KB/s read=%lld KB/s", ok ? "PASS" : "FAIL data mismatch",
-             SD_TEST_LEN / 1024 * 1000000LL / (t1 - t0), SD_TEST_LEN / 1024 * 1000000LL / (t2 - t1));
+             SD_TEST_LEN / 1024 * 1000000LL / (t1 - t0), SD_TEST_LEN / 1024 * 1000000LL / (reading ? reading : 1));
 }
 
 void selftest_run(void)

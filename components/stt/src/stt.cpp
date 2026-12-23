@@ -330,7 +330,7 @@ namespace speech
 
         // The internal block first: it is the most likely to fail
         const size_t sram_bytes{config.sram_bytes / 64 * 64};
-        h->sram_pool = static_cast<uint8_t *>(port::Alloc(port::Memory::Sram, sram_bytes));
+        h->sram_pool = static_cast<uint8_t *>(config.sram_block != nullptr ? config.sram_block : port::Alloc(port::Memory::Sram, sram_bytes));
         if (h->sram_pool == nullptr)
         {
             return STT_ERR_NO_SRAM;
@@ -387,7 +387,10 @@ namespace speech
         port::Free(h->window);
         port::Free(h->ring);
         port::Free(h->psram_pool);
-        port::Free(h->sram_pool);
+        if (h->sram_pool != h->config.sram_block)
+        {
+            port::Free(h->sram_pool);
+        }
         h->~stt_recogniser();
         port::Free(h);
         s.open = false;

@@ -13,3 +13,6 @@ __pycache__/
 
 # API keys: never commit
 relay/keys.env
+
+# Ito voice: GPL-3.0 code and non-commercial voice data, kept on this computer only
+/ito/

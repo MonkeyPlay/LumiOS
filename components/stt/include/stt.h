@@ -59,6 +59,8 @@ typedef struct {
     const char *location;
     uint32_t max_audio_ms;   // up to STT_MAX_AUDIO_MS; decides the PSRAM needed
     uint32_t sram_bytes;     // one contiguous internal block. Same text with any size, see README
+    void *sram_block;        // use this block of sram_bytes, aligned to 64 bytes, and leave it to
+                             // the caller. NULL: taken by stt_open(), returned by stt_close()
     float input_gain;        // factor applied to the audio, 1 = unchanged
     int helper_core;         // 0 or 1. Call stt_transcribe() on the other core. -1 = the
                              // core that does not call stt_open()
@@ -74,6 +76,7 @@ typedef struct {
     .location = "model",                 \
     .max_audio_ms = STT_MAX_AUDIO_MS,    \
     .sram_bytes = STT_SRAM_DEFAULT,      \
+    .sram_block = NULL,                  \
     .input_gain = 1.0f,                  \
     .helper_core = -1,                   \
     .helper_priority = 3,                \

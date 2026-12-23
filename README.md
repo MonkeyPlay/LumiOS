@@ -37,7 +37,7 @@ tools/chat.sh /dev/cu.usbmodem101 --claude      # real answers from Claude
 tools/chat.sh /dev/cu.usbmodem101 --deepseek    # real answers from DeepSeek
 ```
 
-Store the API key once in the Mac's keychain. The command asks for it without showing it:
+Put the API key in `relay/keys.env`, which git ignores, as `CLAUDE_KEY=...` or `DEEPSEEK_KEY=...`. Or store it in the Mac's keychain, which is encrypted. The command asks for it without showing it:
 
 ```sh
 security add-generic-password -a lumios -s lumios-claude -w      # or lumios-deepseek

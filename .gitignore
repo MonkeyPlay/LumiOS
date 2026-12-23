@@ -10,3 +10,6 @@ sdkconfig.old
 # Python packages for tools/chat.sh
 relay/.venv/
 __pycache__/
+
+# API keys: never commit
+relay/keys.env

@@ -4,7 +4,8 @@
 #   tools/chat.sh PORT --claude     real answers from Claude
 #   tools/chat.sh PORT --deepseek   real answers from DeepSeek
 # With real answers, the words Pip hears are sent to that service as text.
-# Store a key once in the Mac's keychain. It asks for the key without showing it:
+# Keys come from relay/keys.env, which git ignores, with lines such as CLAUDE_KEY=... and
+# DEEPSEEK_KEY=..., or else from the Mac's keychain. This asks for a key without showing it:
 #   security add-generic-password -a lumios -s lumios-claude -w      (or lumios-deepseek)
 # LUMIOS_MODEL picks another model.
 set -e
@@ -17,11 +18,12 @@ if ! "$PY" -c 'import anthropic, serial' 2>/dev/null; then
     "$PY" -m pip install -q -r relay/requirements.txt
 fi
 case " $* " in
-    *" --claude "*) SERVICE=lumios-claude ;;
-    *" --deepseek "*) SERVICE=lumios-deepseek; export SSL_CERT_FILE=/etc/ssl/cert.pem ;;
+    *" --claude "*) SERVICE=lumios-claude NAME=CLAUDE_KEY ;;
+    *" --deepseek "*) SERVICE=lumios-deepseek NAME=DEEPSEEK_KEY; export SSL_CERT_FILE=/etc/ssl/cert.pem ;;
 esac
 if [ -n "$SERVICE" ]; then
-    LUMIOS_KEY="$(security find-generic-password -s "$SERVICE" -w 2>/dev/null)" || {
+    LUMIOS_KEY="$(sed -n "s/^$NAME=//p" relay/keys.env 2>/dev/null | head -1)"
+    [ -n "$LUMIOS_KEY" ] || LUMIOS_KEY="$(security find-generic-password -s "$SERVICE" -w 2>/dev/null)" || {
         echo "No key stored yet. Run this once, then paste the key when asked:"
         echo "  security add-generic-password -a lumios -s $SERVICE -w"
         exit 1

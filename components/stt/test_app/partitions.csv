@@ -1,0 +1,7 @@
+# Name,  Type, SubType, Offset,   Size
+nvs,     data, nvs,     0x9000,   0x6000,
+phy,     data, phy,     0xf000,   0x1000,
+factory, app,  factory, 0x10000,  0x100000,
+# Contents: components/stt/model.bin and components/stt/clips/clips.bin
+model,   data, 0x40,    0x110000, 0xe00000,
+clips,   data, 0x41,    0xf10000, 0xf0000,

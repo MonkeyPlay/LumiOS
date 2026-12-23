@@ -1,0 +1,7 @@
+menu "STT test"
+    config STT_TEST_REALTIME
+        bool "Feed audio at the speed of a microphone"
+        default y
+        help
+            Turn off for the emulator, where time means nothing.
+endmenu

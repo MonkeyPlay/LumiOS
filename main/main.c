@@ -18,6 +18,8 @@
 #include "tts.h"
 
 #define PEEK_MS     2500
+#define SURPRISE_MS 700
+#define LOVE_MS     1500 /* hearts stay this long after speaking */
 #define VOLUME      70
 #define LISTEN_MAX_MS 12000 /* silence included; the recogniser takes 8.28 s of speech */
 #define TICK_MS     30
@@ -111,21 +113,24 @@ static void on_touch(lv_event_t *e)
     }
 }
 
+static pet_state_t s_speaking_face;
+
 static bool on_speech(const int16_t *pcm, size_t count, void *ctx)
 {
     int64_t *first = ctx;
     if (*first == 0) {
         *first = esp_timer_get_time();
-        show(PET_SPEAKING);
+        show(s_speaking_face);
     }
     show_mouth(audio_level(pcm, count));
     audio_play(pcm, count, NULL); /* blocks, which paces the speech */
     return true;
 }
 
-/* Returns the time speech started, 0 if it did not. */
-static int64_t say(const char *text)
+/* `face` is shown while speaking. Returns the time speech started, 0 if it did not. */
+static int64_t say(const char *text, pet_state_t face)
 {
+    s_speaking_face = face;
     int64_t start = esp_timer_get_time(), first = 0;
     tts_t *tts;
     tts_result_t result = tts_open(TTS_VOICE_PARTITION, "voice", &tts);
@@ -137,6 +142,18 @@ static int64_t say(const char *text)
     ESP_LOGI(TAG, "spoke: %s, first audio after %lld ms", tts_result_name(result),
              first ? (first - start) / 1000 : -1);
     return first;
+}
+
+/* Whether `word` is one of the words in `text`, which are separated by spaces. */
+static bool has_word(const char *text, const char *word)
+{
+    size_t len = strlen(word);
+    for (const char *p = text; (p = strstr(p, word)); p += len) {
+        if ((p == text || p[-1] == ' ') && (p[len] == ' ' || p[len] == '\0')) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void show_transcript(const char *text)
@@ -193,7 +210,7 @@ static void echo(void)
     listen_t l = {.gate = heap_caps_calloc(1, sizeof(speech_gate_t), MALLOC_CAP_SPIRAM)};
     if (!l.gate) {
         ESP_LOGE(TAG, "no memory to listen");
-        say(SORRY);
+        say(SORRY, PET_SPEAKING);
         return;
     }
     int64_t t0 = esp_timer_get_time();
@@ -201,7 +218,7 @@ static void echo(void)
     if (err != STT_OK) {
         ESP_LOGE(TAG, "speech recognition unavailable: %s", stt_err_name(err));
         heap_caps_free(l.gate);
-        say(SORRY);
+        say(SORRY, PET_SPEAKING);
         return;
     }
     int64_t opened = esp_timer_get_time();
@@ -230,7 +247,15 @@ static void echo(void)
 #endif
     bool heard = err == STT_OK && text[0];
     show_transcript(heard ? text : "(nothing)");
-    int64_t speech = say(heard ? text : SORRY);
+    if (!heard) {
+        show(PET_SURPRISED);
+        vTaskDelay(pdMS_TO_TICKS(SURPRISE_MS));
+    }
+    bool loved = heard && has_word(text, "love");
+    int64_t speech = say(heard ? text : SORRY, loved ? PET_LOVE : PET_SPEAKING);
+    if (loved) {
+        vTaskDelay(pdMS_TO_TICKS(LOVE_MS));
+    }
     memset(text, 0, sizeof(text));
     ESP_LOGI(TAG, "release to speech: %lld ms", speech ? (speech - released) / 1000 : -1);
 }
@@ -281,7 +306,7 @@ void app_main(void)
         if (s_held) {
             echo();
         } else {
-            say(s_lines[line++ % (sizeof(s_lines) / sizeof(s_lines[0]))]);
+            say(s_lines[line++ % (sizeof(s_lines) / sizeof(s_lines[0]))], PET_SPEAKING);
         }
         ESP_LOGI(TAG, "worst UI gap %" PRIu32 " ms", s_worst_gap);
         s_worst_gap = 0;

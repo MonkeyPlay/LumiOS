@@ -8,6 +8,8 @@ typedef enum {
     PET_LISTENING, /* microphone is live */
     PET_THINKING,
     PET_SPEAKING,
+    PET_SURPRISED,
+    PET_LOVE, /* hearts for eyes; can speak at the same time */
 } pet_state_t;
 
 /* A pet. To add one, implement this in pets/ and point main.c at it.

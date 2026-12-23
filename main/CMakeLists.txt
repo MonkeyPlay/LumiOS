@@ -1,4 +1,10 @@
 idf_component_register(
-    SRCS "main.c" "pets/lumi.c"
+    SRCS "main.c" "audio.c" "selftest.c" "pets/pip.c"
     INCLUDE_DIRS "."
 )
+
+# `flash` also writes Pip's voice. Get it once with components/tts/fetch_voice.py.
+partition_table_get_partition_info(voice_offset "--partition-name voice" "offset")
+if(voice_offset)
+    esptool_py_flash_to_partition(flash "voice" "${CMAKE_CURRENT_LIST_DIR}/../components/tts/voice/voice.bin")
+endif()

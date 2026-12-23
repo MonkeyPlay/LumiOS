@@ -1,0 +1,86 @@
+# LumiOS
+
+Firmware for a palm-sized electronic pet for a child. The round screen is the pet's face. The first character is Pip, a sleepy capybara. The full brief is in [docs/brief.md](docs/brief.md); its milestones set the order of work.
+
+## Commands
+
+```sh
+python3 components/tts/fetch_voice.py             # once: the build needs voice.bin
+tools/idf.sh build                                # always use this, not a bare idf.py
+tools/idf.sh -p /dev/cu.usbmodem101 flash monitor
+~/.espressif/python_env/idf5.5_py*_env/bin/python3 tools/board_log.py /dev/cu.usbmodem101 15
+```
+
+`tools/idf.sh` picks ESP-IDF's own Python and certificates. A bare `idf.py` breaks when the Mac's default Python changes.
+
+## Working as supervisor
+
+The main session is the supervisor. It plans, hands work to the agents in `.claude/agents/`, checks what comes back, and talks to the user.
+
+| Agent | Work | Model |
+|---|---|---|
+| speech-engineer | speech recognition and synthesis | opus |
+| firmware-engineer | state machine, audio, power, SD, NFC, Wi-Fi | opus |
+| character-designer | faces, animation, moods | sonnet |
+| relay-developer | HTTPS relay and mock | sonnet |
+| board-tester | flashing and measuring on the board | sonnet |
+| researcher | datasheets, versions, licences | haiku |
+| reviewer | independent review before a milestone is merged | opus |
+
+- Do small jobs directly. Delegate when the work is self-contained and sizeable, or can run alongside other work.
+- Give each agent its goal, the files it owns, what is already known, and what counts as done.
+- There is one board: only one agent uses the serial port at a time.
+- Agents working at the same time must own different files, or use separate git worktrees.
+- Read the evidence (log lines, build output) before reporting an agent's result as fact.
+
+## Board
+
+Waveshare ESP32-S3-Touch-AMOLED-1.75: ESP32-S3, 16 MB flash, 8 MB octal PSRAM. ESP-IDF v5.5.5, LVGL 9.4, board package `waveshare/esp32_s3_touch_amoled_1_75` 3.0.2 (BSP).
+
+| Part | Pins and address |
+|---|---|
+| Display CO5300, QSPI | D0-D3 4-7, CLK 38, CS 12, RST 39, TE 13 |
+| Touch CST9217 | I2C 0x5A, RST 40, INT 11 |
+| I2C bus | SDA 15, SCL 14 |
+| I2S audio | MCLK 42, BCLK 9, LRCK 45, out 8, in 10 |
+| Speaker codec ES8311, amplifier | I2C 0x18, enable 46 |
+| Microphones ES7210 | I2C 0x40 |
+| microSD, 1-bit | CMD 1, CLK 2, D0 3 |
+| Motion QMI8658 / clock PCF85063 / power AXP2101 / expander TCA9554 | I2C 0x6B / 0x51 / 0x34 / 0x20 |
+| Free header pins | 16, 17, 18, 43, 44 |
+
+GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S clock, so they must run at the same sample rate (16 kHz).
+
+## Code
+
+- `main/main.c`: startup and the interaction loop.
+- `main/audio.c`: recording and playback. `main/selftest.c`: hardware checks, logged as `SELFTEST` lines.
+- `components/tts`: SVOX Pico voice, read from the `voice` flash partition. Works, but the user finds it too robotic.
+- `main/pet.h`: the interface every pet implements. `main/pets/`: one file per pet.
+
+Rules that are easy to break:
+
+- LVGL is not thread safe. Outside LVGL callbacks, wrap every `lv_` and pet call in `bsp_display_lock(-1)` / `bsp_display_unlock()`.
+- `bsp_display_lock()` returns `esp_err_t`, so success is 0, not true.
+- Internal RAM is the scarce resource. Put audio and models in PSRAM with `heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`, and log memory before and after each speech phase.
+- Listening, transcribing and speaking run one after another, and each returns its memory.
+- `sdkconfig` is generated. Change `sdkconfig.defaults`, then delete `sdkconfig` and rebuild.
+
+## Privacy and safety
+
+- Microphone audio never leaves the toy. Only text goes to the relay.
+- Never save or log audio or transcripts. The on-screen transcript is for developer builds only.
+- The microphone runs only while the face is held, and the red ring must show whenever it is on.
+- The DeepSeek key lives on the relay, never in firmware or git.
+- Online conversation is off until an adult turns it on.
+
+## Licences
+
+- Conformer engine ([conformer-stt-s3](https://github.com/lspr98/conformer-stt-s3)): Apache-2.0, weights CC-BY-4.0. SVOX Pico: Apache-2.0. Both can be used with their notices kept.
+- [esp_ai](https://github.com/iamankushpandit/esp_ai) wrapper code is GPL-3.0. Read it for ideas; do not copy it unless the user decides LumiOS should be GPL.
+- Oído: code GPL-3.0, models non-commercial. Ask the user before using it.
+- Ito voice: code GPL-3.0, voices non-commercial. The user chose it on 2026-12-23 for personal use only. Its files need the user's own Hugging Face login and must never be committed.
+
+## Reporting
+
+Label results as measured on the board, simulated, or estimated. Ask the user to check anything that has to be seen or heard.

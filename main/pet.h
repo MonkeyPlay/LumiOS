@@ -2,14 +2,24 @@
 
 #include "lvgl.h"
 
+typedef enum {
+    PET_ASLEEP,
+    PET_PEEKING,   /* one eye open: a tap */
+    PET_LISTENING, /* microphone is live */
+    PET_THINKING,
+    PET_SPEAKING,
+} pet_state_t;
+
 /* A pet. To add one, implement this in pets/ and point main.c at it.
- * Callbacks run with the display lock held, so they may call LVGL directly. */
+ * Every function must be called with the display lock held (LVGL callbacks
+ * already hold it). */
 typedef struct {
     const char *name;
-    /* Build the pet inside `parent`, start its idle animation, return its root object. */
-    lv_obj_t *(*create)(lv_obj_t *parent);
-    /* React to a tap. `root` is the object create() returned. */
-    void (*on_tap)(lv_obj_t *root);
+    /* Build the pet inside `parent` and start its idle animation. */
+    void (*create)(lv_obj_t *parent);
+    void (*set_state)(pet_state_t state);
+    /* Mouth opening while speaking, 0 (closed) to 100. */
+    void (*set_mouth)(int percent);
 } pet_t;
 
-extern const pet_t pet_lumi;
+extern const pet_t pet_pip;

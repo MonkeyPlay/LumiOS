@@ -1,0 +1,6 @@
+voice/
+samples/
+build/
+host/build/
+test_app/sdkconfig
+test_app/sdkconfig.old

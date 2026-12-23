@@ -1,0 +1,27 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Conversation through the relay on a computer at the other end of the USB cable
+ * (tools/chat.sh). Only text is sent, and only while that program runs. */
+#define CHAT_TEXT_MAX 241
+
+typedef enum { CHAT_OK, CHAT_CANCELLED, CHAT_FAILED } chat_result_t;
+
+typedef struct {
+    char text[CHAT_TEXT_MAX];
+    bool surprised;
+} chat_reply_t;
+
+/* on_say (optional) gets text from `chat.sh --say`, as if it had been heard. */
+void chat_start(void (*on_say)(const char *text));
+
+/* Whether an adult has the relay running. */
+bool chat_online(void);
+
+/* Send what was heard, with the last few turns, and wait for the answer. */
+chat_result_t chat_ask(const char *heard, volatile bool *cancel, chat_reply_t *reply);
+
+/* Wipe the remembered turns if the child has been away for a while. */
+void chat_tidy(void);

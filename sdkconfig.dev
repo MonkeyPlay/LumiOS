@@ -1,2 +1,3 @@
 # Developer build: SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev" tools/idf.sh build
 CONFIG_LUMIOS_SHOW_TRANSCRIPT=y
+CONFIG_LUMIOS_CHAT_USB=y

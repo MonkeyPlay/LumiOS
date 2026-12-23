@@ -1,11 +1,14 @@
-/* Offline echo: hold the face and speak, release, and Pip repeats the words in its
- * own voice. A tap makes Pip say a line. Nothing is stored or sent. */
+/* Hold the face and speak, release, and Pip repeats the words in its own voice. A tap
+ * makes Pip say a line. Nothing is stored or sent, except in a developer build while the
+ * relay runs on the connected computer: then Pip sends it the words and says the answer. */
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include "audio.h"
 #include "bsp/esp-bsp.h"
+#include "chat.h"
 #include "display.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -20,12 +23,13 @@
 #define PEEK_MS     2500
 #define SURPRISE_MS 700
 #define LOVE_MS     1500 /* hearts stay this long after speaking */
-#define VOLUME      70
+#define VOLUME      85
 #define LISTEN_MAX_MS 12000 /* silence included; the recogniser takes 8.28 s of speech */
 #define TICK_MS     30
 #define PIP_PITCH   100
 #define PIP_SPEED   90
 #define SORRY       "Hmm? Can you say that again?"
+#define LOST        "Oh, my thoughts floated away. Can you ask me again?"
 
 static const char *TAG = "lumios";
 static const pet_t *s_pet = &pet_pip;
@@ -41,6 +45,7 @@ static SemaphoreHandle_t s_start;      /* given when a tap or hold begins */
 static volatile bool s_holding;        /* finger is down after a long press */
 static volatile bool s_held;           /* the interaction is a hold, not a tap */
 static volatile bool s_busy;           /* recording or playing */
+static volatile bool s_cancel;         /* touched since the last interaction began */
 static volatile uint32_t s_worst_gap;  /* longest pause between UI ticks, ms */
 static lv_timer_t *s_sleep_timer;
 #if CONFIG_LUMIOS_SHOW_TRANSCRIPT
@@ -83,6 +88,7 @@ static void on_touch(lv_event_t *e)
 {
     switch (lv_event_get_code(e)) {
     case LV_EVENT_PRESSED:
+        s_cancel = true;
         if (!s_busy) {
             s_pet->set_state(PET_PEEKING);
             lv_timer_reset(s_sleep_timer);
@@ -201,10 +207,63 @@ static bool on_sound(const int16_t *pcm, void *ctx)
 
 _Static_assert(GATE_BLOCK == AUDIO_BLOCK, "the gate takes whole microphone blocks");
 
-/* Listen while the face is held, then repeat the words. */
-static void echo(void)
+/* Say the answer to what was heard, or the same words when offline. Wipes `text`. */
+static void respond(char *text, size_t size, int64_t released)
 {
-    static char text[STT_TEXT_MAX];
+    bool heard = text[0];
+    pet_state_t face = heard && has_word(text, "love") ? PET_LOVE : PET_SPEAKING;
+    const char *words = heard ? text : SORRY;
+    bool surprised = !heard;
+#if CONFIG_LUMIOS_CHAT_USB
+    static EXT_RAM_BSS_ATTR chat_reply_t reply;
+    if (heard && chat_online()) {
+        s_cancel = false; /* a touch while waiting means: never mind */
+        chat_result_t result = chat_ask(text, &s_cancel, &reply);
+        if (result == CHAT_CANCELLED) {
+            memset(text, 0, size);
+            return;
+        }
+        words = result == CHAT_OK ? reply.text : LOST;
+        surprised = result == CHAT_OK && reply.surprised;
+        face = result == CHAT_OK ? face : PET_SPEAKING;
+    }
+#endif
+    if (surprised) {
+        show(PET_SURPRISED);
+        vTaskDelay(pdMS_TO_TICKS(SURPRISE_MS));
+    }
+    int64_t speech = say(words, face);
+    if (face == PET_LOVE) {
+        vTaskDelay(pdMS_TO_TICKS(LOVE_MS));
+    }
+    memset(text, 0, size);
+#if CONFIG_LUMIOS_CHAT_USB
+    memset(&reply, 0, sizeof(reply));
+#endif
+    ESP_LOGI(TAG, "release to speech: %lld ms", speech ? (speech - released) / 1000 : -1);
+}
+
+static char s_text[STT_TEXT_MAX];
+
+#if CONFIG_LUMIOS_CHAT_USB && CONFIG_LUMIOS_SHOW_TRANSCRIPT
+/* `chat.sh --say` stands in for the microphone, to test a conversation. */
+static volatile bool s_typed;
+
+static void on_say(const char *text)
+{
+    if (!s_busy) {
+        s_busy = true;
+        s_typed = true;
+        strlcpy(s_text, text, sizeof(s_text));
+        xSemaphoreGive(s_start);
+    }
+}
+#endif
+
+/* Listen while the face is held, then answer. */
+static void talk(void)
+{
+    char *text = s_text;
     stt_config_t config = STT_CONFIG_DEFAULT();
     config.helper_core = 1; /* this task runs on core 0 */
     listen_t l = {.gate = heap_caps_calloc(1, sizeof(speech_gate_t), MALLOC_CAP_SPIRAM)};
@@ -232,7 +291,7 @@ static void echo(void)
     memory_log("recogniser open");
 
     stt_stats_t st;
-    err = stt_transcribe(l.stt, text, sizeof(text), &st);
+    err = stt_transcribe(l.stt, text, sizeof(s_text), &st);
     int64_t done = esp_timer_get_time();
     stt_close(l.stt);
     ESP_LOGI(TAG, "listened %u ms, speech %u ms, background %d (open %lld ms, lost %u blocks), recognised in %lld ms, words %u ms: %s, rms=%u peak=%u",
@@ -245,19 +304,11 @@ static void echo(void)
     }
     printf("\n");
 #endif
-    bool heard = err == STT_OK && text[0];
-    show_transcript(heard ? text : "(nothing)");
-    if (!heard) {
-        show(PET_SURPRISED);
-        vTaskDelay(pdMS_TO_TICKS(SURPRISE_MS));
+    if (err != STT_OK) {
+        text[0] = '\0';
     }
-    bool loved = heard && has_word(text, "love");
-    int64_t speech = say(heard ? text : SORRY, loved ? PET_LOVE : PET_SPEAKING);
-    if (loved) {
-        vTaskDelay(pdMS_TO_TICKS(LOVE_MS));
-    }
-    memset(text, 0, sizeof(text));
-    ESP_LOGI(TAG, "release to speech: %lld ms", speech ? (speech - released) / 1000 : -1);
+    show_transcript(text[0] ? text : "(nothing)");
+    respond(text, sizeof(s_text), released);
 }
 
 void app_main(void)
@@ -293,6 +344,11 @@ void app_main(void)
     bsp_display_lock(-1);
     lv_obj_add_event_cb(screen, on_touch, LV_EVENT_ALL, NULL);
     bsp_display_unlock();
+#if CONFIG_LUMIOS_CHAT_USB && CONFIG_LUMIOS_SHOW_TRANSCRIPT
+    chat_start(on_say);
+#elif CONFIG_LUMIOS_CHAT_USB
+    chat_start(NULL);
+#endif
     s_worst_gap = 0;
     ESP_LOGI(TAG, "%s is ready: tap to hear a line, hold to talk", s_pet->name);
     unsigned line = 0;
@@ -301,10 +357,20 @@ void app_main(void)
         if (xSemaphoreTake(s_start, pdMS_TO_TICKS(10000)) != pdTRUE) {
             ESP_LOGI(TAG, "idle, worst UI gap %" PRIu32 " ms", s_worst_gap);
             s_worst_gap = 0;
+#if CONFIG_LUMIOS_CHAT_USB
+            chat_tidy();
+#endif
             continue;
         }
+#if CONFIG_LUMIOS_CHAT_USB && CONFIG_LUMIOS_SHOW_TRANSCRIPT
+        if (s_typed) {
+            s_typed = false;
+            show(PET_THINKING);
+            respond(s_text, sizeof(s_text), esp_timer_get_time());
+        } else
+#endif
         if (s_held) {
-            echo();
+            talk();
         } else {
             say(s_lines[line++ % (sizeof(s_lines) / sizeof(s_lines[0]))], PET_SPEAKING);
         }

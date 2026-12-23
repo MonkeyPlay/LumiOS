@@ -17,7 +17,7 @@ tools/idf.sh -p /dev/cu.usbmodem101 flash monitor   # Ctrl+] exits the monitor
 
 If the board isn't detected, hold BOOT, tap RESET, then release BOOT.
 
-Tap the face and Pip says a line. Hold it and speak (red ring), then let go, and Pip repeats the words in its own voice. This all happens on the board, without Wi-Fi. Nothing is saved or sent.
+Tap the face and Pip says a line. Hold it and speak (red ring), then let go, and Pip repeats the words in its own voice. This all happens on the board, without Wi-Fi. Nothing is saved or sent in a normal build.
 
 To show the recognised words on the screen and in the log while developing, delete `sdkconfig` and build with:
 
@@ -26,6 +26,23 @@ SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.dev" tools/idf.sh build
 ```
 
 Delete `sdkconfig` again before making a normal build.
+
+## Talk with Pip (developer build)
+
+Pip can answer through [DeepSeek](https://platform.deepseek.com) while it is connected to a computer by USB. Needs the developer build above. The computer runs a small relay:
+
+```sh
+tools/chat.sh /dev/cu.usbmodem101               # practice: canned answers, nothing leaves the computer
+tools/chat.sh /dev/cu.usbmodem101 --deepseek    # real answers
+```
+
+Store the DeepSeek key once in the Mac's keychain. The command asks for it without showing it:
+
+```sh
+security add-generic-password -a lumios -s lumios-deepseek -w
+```
+
+With `--deepseek`, the words Pip hears and the last three exchanges are sent to DeepSeek as text. Sound never leaves the toy. LumiOS saves neither; DeepSeek's own privacy policy covers what it receives. Press Ctrl+C to take Pip offline, and it goes back to repeating what it hears.
 
 ## Add a pet
 

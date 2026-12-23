@@ -10,6 +10,8 @@ components/stt/tools/fetch_model.sh               # once: speech recognition mod
 tools/flash_model.sh /dev/cu.usbmodem101          # once per board, or if the model partition moves
 tools/idf.sh build                                # always use this, not a bare idf.py
 tools/idf.sh -p /dev/cu.usbmodem101 flash monitor
+tools/chat.sh /dev/cu.usbmodem101 --show          # developer build: conversation with canned answers; --deepseek for real ones
+python3 relay/test_relay.py
 ~/.espressif/python_env/idf5.5_py*_env/bin/python3 tools/board_log.py /dev/cu.usbmodem101 15
 ```
 
@@ -59,6 +61,8 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 - `main/audio.c`: recording and playback. `main/selftest.c`: hardware checks, logged as `SELFTEST` lines.
 - `components/stt`: Conformer speech recognition, read from the `model` flash partition, which model.bin fills exactly. Moving it in `partitions.csv` means flashing the model again.
 - `sdkconfig.dev`: developer build that shows and logs the transcript. Never use it for the child's toy.
+- `main/chat.c`: conversation over the USB cable, only with `CONFIG_LUMIOS_CHAT_USB` (developer build) and while `tools/chat.sh` runs. `relay/relay.py` checks requests and answers and holds the prompt; `relay/usb.py` is the cable link.
+- Wi-Fi with TLS adds about 526 KB, and the app partition has about 120 KB free. It can go in once Ito on microSD replaces Pico and frees its 1.4 MB.
 - `main/speech_gate.c`: passes only speech to the recogniser, since the wait grows with what it gets. Host test in `main/host_test/`.
 - `main/display.c`: starts the screen. Do not go back to `bsp_display_start()`: its redraws need up to 47 KB of internal RAM and fail while the recogniser is open.
 - `components/tts`: SVOX Pico voice, read from the `voice` flash partition. Works, but the user finds it too robotic.
@@ -85,7 +89,7 @@ Rules that are easy to break:
 - Conformer engine ([conformer-stt-s3](https://github.com/lspr98/conformer-stt-s3)): Apache-2.0, weights CC-BY-4.0. SVOX Pico: Apache-2.0. Both can be used with their notices kept.
 - [esp_ai](https://github.com/iamankushpandit/esp_ai) wrapper code is GPL-3.0. Read it for ideas; do not copy it unless the user decides LumiOS should be GPL.
 - Oído: code GPL-3.0, models non-commercial. Ask the user before using it.
-- Ito voice: code GPL-3.0, voices non-commercial. The user chose it on 2026-12-23 for personal use only. Pip uses the female voice played 15% faster and higher (24 kHz audio at 27.6 kHz). Its files need the user's own Hugging Face login and must never be committed.
+- Ito voice: code GPL-3.0, voices non-commercial. The user chose it on 2026-12-23 for personal use only. Pip will use the female voice at 1.25 times the pitch (24 kHz audio at 30 kHz), 10% slower, with 1.6 times the melody swing and a rising end, at volume 85. It is not in the firmware yet; the working test is outside the repo. Its files need the user's own Hugging Face login and must never be committed.
 
 ## Reporting
 

@@ -7,4 +7,11 @@ menu "LumiOS"
             Shows what the child said until the next touch. Leave off in builds a
             child uses.
 
+    config LUMIOS_CHAT_USB
+        bool "Answer through the relay on a computer connected by USB (developers only)"
+        default n
+        help
+            While tools/chat.sh runs on the computer, Pip sends it the recognised words
+            as text and speaks the answer. Without it, Pip repeats the words offline.
+
 endmenu

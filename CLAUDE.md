@@ -72,6 +72,8 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 - `main/speech_gate.c`: passes only speech to the recogniser, since the wait grows with what it gets. Host test in `main/host_test/`.
 - `main/motion.c`: reads the motion sensor; `main/moves.c` tells from it whether Pip was picked up or shaken. Limits are at its top, host test in `main/host_test/`.
 - `main/sounds.c`: sounds that must play at once, in Pip's voice, 20% slower than speech. Made once and kept on the memory card in `pip/`; raise `VERSION` there if the voice changes. The reactions and waiting sounds are held in PSRAM. The openings ("Ooh!", "Oh no!") are read when needed, because all of them together leave the voice without memory. The Ito voice spells out words without vowels such as "Mmm".
+- `nudge()` in `main/main.c`: after an answer from Claude, Pip goes on by itself if nobody touches it for 8 s, at most twice, and not after a goodbye. It sends `CHAT_QUIET` instead of words, which `relay/pip.txt` explains to Claude.
+- The sounds after the child has talked ("Aha!") play before the words are known, so they must not agree to anything, such as "Absolutely!".
 - `main/openers.h`: Claude begins its answer with one of these, and Pip plays it at once while the voice makes the rest. The list in `relay/pip.txt` must be the same; `relay/test_relay.py` checks it.
 - `recognise()` in `main/main.c`: listening runs on its own task, and recognising starts at the first pause while the face is still held (`stt_try()`). If more is said, it stops and starts again with everything.
 - `main/display.c`: starts the screen. Do not go back to `bsp_display_start()`: its redraws need up to 47 KB of internal RAM and fail while the recogniser is open.

@@ -19,7 +19,7 @@ void sounds_init(void);
 /* Start a sound and return. Ignored while another one plays. */
 void sound(sound_t which);
 
-/* Pip is thinking: a different sound each time, and sometimes none. */
+/* The child has finished talking: "Aha!" and the like, a different one each time. */
 void sound_waiting(void);
 
 /* If *text begins with an opening that is ready, start it, move *text to what follows and

@@ -61,6 +61,12 @@ class Openings(unittest.TestCase):
         self.assertEqual(ready, re.findall(r'"([^"]+)"', asked))
 
 
+class Quiet(unittest.TestCase):
+    def test_same_in_prompt_and_firmware(self):
+        header = (pathlib.Path(__file__).parent.parent / "main/chat.h").read_text()
+        self.assertIn(re.search(r'#define CHAT_QUIET ("[^"]+")', header)[1], PROMPTS["pip"])
+
+
 class Replies(unittest.TestCase):
     def test_cleaned(self):
         self.assertEqual(check_reply('{"text":" I\u2019m  sleepy\u2026 \U0001F634","mood":"sleepy"}'), ("I'm sleepy...", "sleepy"))

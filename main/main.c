@@ -36,6 +36,8 @@
 #define HOLD_MS     250 /* a longer touch is a hold; words said before that are lost */
 #define TAIL_BLOCKS 15  /* listen up to 300 ms longer if the face is released during a word */
 #define TAIL_QUIET  5   /* but only until it was quiet for this many blocks */
+#define NUDGES      2    /* times Pip goes on by itself when nobody answers */
+#define NUDGE_MS    8000 /* after this long */
 #define STRAY_MS    600 /* a hold this short without words was meant as a tap */
 #define SORRY       "Hmm? Can you say that again?"
 #define LOST        "Oh, my thoughts floated away. Can you ask me again?"
@@ -89,6 +91,8 @@ static SemaphoreHandle_t s_start;      /* given when a tap or hold begins, or Pi
 static volatile move_t s_moved;        /* the interaction is a movement */
 static volatile bool s_holding;        /* finger is down after a long press */
 static volatile bool s_held;           /* the interaction is a hold, not a tap */
+static volatile bool s_touching;       /* finger is down */
+static int s_nudges;                   /* times Pip may still go on by itself */
 static volatile bool s_busy;           /* recording or playing */
 static volatile bool s_cancel;         /* touched since the last interaction began */
 static volatile uint32_t s_worst_gap;  /* longest pause between UI ticks, ms */
@@ -141,6 +145,7 @@ static void on_touch(lv_event_t *e)
     switch (lv_event_get_code(e)) {
     case LV_EVENT_PRESSED:
         s_cancel = true;
+        s_touching = true;
         if (!s_busy) {
             s_pet->set_state(PET_PEEKING);
             lv_timer_reset(s_sleep_timer);
@@ -166,6 +171,7 @@ static void on_touch(lv_event_t *e)
     case LV_EVENT_RELEASED:
     case LV_EVENT_PRESS_LOST:
         s_holding = false;
+        s_touching = false;
         break;
     default:
         break;
@@ -357,6 +363,20 @@ static stt_err_t recognise(stt_handle_t stt, listen_t *l, char *text, size_t siz
 
 _Static_assert(GATE_BLOCK == AUDIO_BLOCK, "the gate takes whole microphone blocks");
 
+#if CONFIG_LUMIOS_CHAT
+/* The child wants no more questions now. */
+static bool is_goodbye(const char *text)
+{
+    static const char *const words[] = {"night", "goodnight", "bye", "goodbye", "sleep", "stop"};
+    for (int i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        if (has_word(text, words[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 /* Say the answer to what was heard, or the same words when offline. Wipes `text`. */
 static void respond(char *text, size_t size, int64_t released)
 {
@@ -374,6 +394,7 @@ static void respond(char *text, size_t size, int64_t released)
             memset(text, 0, size);
             return;
         }
+        s_nudges = result == CHAT_OK && !is_goodbye(text) ? NUDGES : 0;
         words = result == CHAT_OK ? reply.text : LOST;
         surprised = result == CHAT_OK && reply.surprised;
         face = result == CHAT_OK ? face : PET_SPEAKING;
@@ -401,6 +422,41 @@ static void respond(char *text, size_t size, int64_t released)
 #endif
     ESP_LOGI(TAG, "release to speech: %lld ms", speech ? (speech - released) / 1000 : -1);
 }
+
+#if CONFIG_LUMIOS_CHAT
+/* Nobody answered: Pip goes on by itself. Silent if that fails or the face is touched. */
+static void nudge(void)
+{
+    static EXT_RAM_BSS_ATTR chat_reply_t reply;
+    s_nudges--;
+    if (chat_online() && chat_ask(CHAT_QUIET, &s_cancel, &reply, voice_prepare) == CHAT_OK) {
+        const char *words = reply.text;
+        if (sound_opener(&words, show_mouth)) {
+            show(PET_SPEAKING);
+        }
+        if (*words) {
+            say(words, PET_SPEAKING);
+        }
+    } else {
+        s_nudges = 0;
+    }
+    voice_cancel(); /* if nothing was said */
+    memset(&reply, 0, sizeof(reply));
+}
+
+/* Unless the child is just touching the face. */
+static bool may_nudge(void)
+{
+    bsp_display_lock(-1); /* touches are handled under it too */
+    bool ok = s_nudges && !s_busy && !s_touching;
+    if (ok) {
+        s_busy = true;
+        s_cancel = false;
+    }
+    bsp_display_unlock();
+    return ok;
+}
+#endif
 
 static char s_text[STT_TEXT_MAX];
 
@@ -580,7 +636,13 @@ void app_main(void)
     int64_t asleep_since = -NAP_MS * 1000LL;
 
     while (true) {
-        if (xSemaphoreTake(s_start, pdMS_TO_TICKS(10000)) != pdTRUE) {
+        bool touched = xSemaphoreTake(s_start, pdMS_TO_TICKS(s_nudges ? NUDGE_MS : 10000)) == pdTRUE;
+#if CONFIG_LUMIOS_CHAT
+        bool nudged = !touched && may_nudge();
+#else
+        const bool nudged = false;
+#endif
+        if (!touched && !nudged) {
             ESP_LOGI(TAG, "idle, worst UI gap %" PRIu32 " ms", s_worst_gap);
             s_worst_gap = 0;
 #if CONFIG_LUMIOS_CHAT
@@ -588,6 +650,11 @@ void app_main(void)
 #endif
             continue;
         }
+#if CONFIG_LUMIOS_CHAT
+        if (nudged) {
+            nudge();
+        } else
+#endif
 #if CONFIG_LUMIOS_CHAT && CONFIG_LUMIOS_SHOW_TRANSCRIPT
         if (s_typed) {
             s_typed = false;
@@ -599,7 +666,7 @@ void app_main(void)
         if (s_moved != MOVE_NONE) {
             react(s_moved);
             s_moved = MOVE_NONE;
-        } else if (!s_held || !talk()) {
+        } else if (s_nudges = 0, !s_held || !talk()) {
             if (esp_timer_get_time() - asleep_since > NAP_MS * 1000LL) {
                 yawn();
             }
@@ -609,7 +676,7 @@ void app_main(void)
         ESP_LOGI(TAG, "worst UI gap %" PRIu32 " ms", s_worst_gap);
         s_worst_gap = 0;
         memory_log("after interaction");
-        show(PET_ASLEEP);
+        show(s_nudges ? PET_PEEKING : PET_ASLEEP); /* one eye open: waiting for an answer */
         asleep_since = esp_timer_get_time();
         s_busy = false;
     }

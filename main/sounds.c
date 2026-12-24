@@ -23,7 +23,7 @@
 #define QUIET     200                  /* silence before and after the sound is cut off */
 #define AFTER     (AUDIO_RATE / 20)
 #define DIR       "/sdcard/pip"
-#define VERSION   1                    /* raise it when the voice itself changes */
+#define VERSION   2                    /* raise it when the voice itself changes */
 #if CONFIG_LUMIOS_VOICE_ITO
 #define VOICE     "ito"
 #else
@@ -42,9 +42,10 @@ static struct {
 } s_sounds[] = {
     [SOUND_OOH] = {"Ooh!", 80},
     [SOUND_WHOA] = {"Whoa!", 100},
-    [SOUND_WAITING] = {"Hmm...", 25},
-    {"Ohh...", 25},
-    {"Umm...", 25},
+    /* Played before the words are known, so these must not agree to anything. */
+    [SOUND_WAITING] = {"Aha!", 50},
+    {"Okay let's see.", 50},
+    {"I see.", 50},
 };
 #define SOUNDS (sizeof(s_sounds) / sizeof(s_sounds[0]))
 _Static_assert(SOUNDS == SOUND_WAITING + WAITINGS, "the waiting sounds come last");
@@ -158,6 +159,7 @@ void sounds_init(void)
     }
     mkdir(DIR, 0777);
     voice_speed(SPEED);
+    voice_live(false);
     for (int i = 0; i < SOUNDS; i++) {
         take_t *t = &s_sounds[i].take;
         if (get(s_sounds[i].text, &s_opener) && (t->pcm = heap_caps_malloc(s_opener.size * sizeof(int16_t), MALLOC_CAP_SPIRAM))) {
@@ -172,6 +174,7 @@ void sounds_init(void)
         get(s_openers[i], &s_opener);
     }
 #endif
+    voice_live(true);
     voice_speed(100);
 }
 
@@ -194,10 +197,7 @@ void sound(sound_t which)
 void sound_waiting(void)
 {
     static unsigned turn;
-    unsigned i = turn++ % (WAITINGS + 1);
-    if (i < WAITINGS) {
-        sound(SOUND_WAITING + i);
-    }
+    sound(SOUND_WAITING + turn++ % WAITINGS);
 }
 
 bool sound_opener(const char **text, void (*on_level)(int percent))

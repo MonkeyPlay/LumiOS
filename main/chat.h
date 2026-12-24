@@ -8,6 +8,9 @@
  * Only text is sent. */
 #define CHAT_TEXT_MAX 241
 
+/* Asked instead of what was heard, to make Pip go on by itself. relay/pip.txt explains it. */
+#define CHAT_QUIET "(The child is quiet.)"
+
 typedef enum { CHAT_OK, CHAT_CANCELLED, CHAT_FAILED } chat_result_t;
 
 typedef struct {

@@ -43,3 +43,7 @@ const char *voice_say(const char *text, voice_pcm_cb_t on_pcm, void *ctx)
     }
     return tts_result_name(result);
 }
+
+void voice_live(bool live)
+{
+}

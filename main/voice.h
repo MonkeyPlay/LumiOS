@@ -22,5 +22,9 @@ void voice_cancel(void);
 /* In percent of Pip's normal speed, for everything said from now on. */
 void voice_speed(int percent);
 
+/* Whether on_pcm plays the sound, as it does unless told otherwise. False when it only keeps
+ * it: then nothing may be added to bridge a slow moment. */
+void voice_live(bool live);
+
 /* Speak and return when finished: "ok" or what went wrong. Do not use while listening. */
 const char *voice_say(const char *text, voice_pcm_cb_t on_pcm, void *ctx);

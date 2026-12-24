@@ -33,6 +33,7 @@ void memory_log(const char *when)
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
 }
 
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
 /* Amplitude of one frequency (Goertzel). */
 static float tone_level(const int16_t *pcm, size_t n, float hz)
 {
@@ -106,11 +107,6 @@ static void test_audio(void)
 
 static void test_sd(void)
 {
-    esp_err_t err = bsp_sdcard_mount();
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "sd: NOT AVAILABLE (%s)", esp_err_to_name(err));
-        return;
-    }
     ESP_LOGI(TAG, "sd: mounted, %llu MB",
              (uint64_t)bsp_sdcard->csd.capacity * bsp_sdcard->csd.sector_size / (1024 * 1024));
 
@@ -151,10 +147,19 @@ static void test_sd(void)
     ESP_LOGI(TAG, "sd: %s write=%lld KB/s read=%lld KB/s", ok ? "PASS" : "FAIL data mismatch",
              SD_TEST_LEN / 1024 * 1000000LL / (t1 - t0), SD_TEST_LEN / 1024 * 1000000LL / (reading ? reading : 1));
 }
+#endif
 
 void selftest_run(void)
 {
-    test_sd();
+    esp_err_t err = bsp_sdcard_mount();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "sd: NOT AVAILABLE (%s)", esp_err_to_name(err));
+    }
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+    if (err == ESP_OK) {
+        test_sd();
+    }
     test_audio();
+#endif
     memory_log("after selftest");
 }

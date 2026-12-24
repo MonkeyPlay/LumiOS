@@ -10,6 +10,7 @@ components/stt/tools/fetch_model.sh               # once: speech recognition mod
 tools/flash_model.sh /dev/cu.usbmodem101          # once per board, or if the model partition moves
 tools/idf.sh build                                # always use this, not a bare idf.py
 tools/idf.sh -p /dev/cu.usbmodem101 flash monitor
+tools/child.sh -p /dev/cu.usbmodem101 flash       # the build for the child: Ito voice, Wi-Fi, nothing for developers
 tools/wifi.sh /dev/cu.usbmodem101                 # once: give Pip the network in wifi.env
 tools/chat.sh wifi                                # conversation over Wi-Fi; --claude or --deepseek for real answers
 tools/chat.sh /dev/cu.usbmodem101 --show          # developer build: conversation with canned answers; --claude or --deepseek for real ones
@@ -60,7 +61,7 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 ## Code
 
 - `main/main.c`: startup and the interaction loop.
-- `main/audio.c`: recording and playback. `main/selftest.c`: hardware checks, logged as `SELFTEST` lines.
+- `main/audio.c`: recording and playback. `main/selftest.c`: hardware checks, logged as `SELFTEST` lines, only in the developer build: they use the microphone without the listening face.
 - `components/stt`: Conformer speech recognition, read from the `model` flash partition, which model.bin fills exactly. Moving it in `partitions.csv` means flashing the model again.
 - `sdkconfig.dev`: developer build that shows and logs the transcript. Never use it for the child's toy.
 - `main/chat.c`: conversation over the USB cable, only with `CONFIG_LUMIOS_CHAT_USB` (developer build) and while `tools/chat.sh` runs. `relay/claude.py` calls Claude; `relay/relay.py` calls DeepSeek, checks requests and answers and holds the prompt; `relay/usb.py` is the cable link.

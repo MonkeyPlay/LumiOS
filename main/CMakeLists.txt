@@ -10,7 +10,7 @@ if(CONFIG_LUMIOS_CHAT_WIFI)
 endif()
 
 idf_component_register(
-    SRCS "main.c" "audio.c" "yawn.c" "sounds.c" "display.c" "selftest.c" "speech_gate.c" "chat.c" "motion.c" "moves.c" "pets/pip.c" ${chosen}
+    SRCS "main.c" "audio.c" "yawn.c" "sounds.c" "display.c" "selftest.c" "speech_gate.c" "chat.c" "motion.c" "moves.c" "power.c" "battery.c" "pets/pip.c" "pets/glass.c" ${chosen}
     INCLUDE_DIRS "."
     EMBED_TXTFILES ${texts}
 )

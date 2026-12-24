@@ -18,7 +18,9 @@
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "motion.h"
+#include "battery.h"
 #include "pet.h"
+#include "power.h"
 #include "selftest.h"
 #include "sounds.h"
 #include "speech_gate.h"
@@ -36,10 +38,14 @@
 #define HOLD_MS     250 /* a longer touch is a hold; words said before that are lost */
 #define TAIL_BLOCKS 15  /* listen up to 300 ms longer if the face is released during a word */
 #define TAIL_QUIET  5   /* but only until it was quiet for this many blocks */
+#define BATTERY_MS  2000  /* how often the battery display is brought up to date */
+#define DIM_MS      30000 /* the screen fades after this long without use */
+#define DIM         20    /* percent */
 #define NUDGES      2    /* times Pip goes on by itself when nobody answers */
 #define NUDGE_MS    8000 /* after this long */
 #define STRAY_MS    600 /* a hold this short without words was meant as a tap */
 #define SORRY       "Hmm? Can you say that again?"
+#define LOW_BATTERY "I'm getting so sleepy. Can a grown-up plug me in?"
 #define LOST        "Oh, my thoughts floated away. Can you ask me again?"
 
 static const char *TAG = "lumios";
@@ -130,10 +136,36 @@ static void fall_asleep(lv_timer_t *t)
     }
 }
 
+/* Fades down slowly, and is bright again at once. */
+static void dim_when_idle(uint32_t now)
+{
+    static uint32_t used;
+    static int level = 100;
+    if (s_busy || s_touching) {
+        used = now;
+    }
+    int want = now - used < DIM_MS ? 100 : level > DIM ? level - 2 : DIM;
+    if (want != level) {
+        level = want;
+        bsp_display_brightness_set(level);
+    }
+}
+
+static void battery_tick(lv_timer_t *t)
+{
+    static bool low; /* until it is plugged in: the voltage goes up and down with the load */
+    power_t p;
+    if (power_read(&p)) {
+        low = p.battery && !p.usb && (low || battery_level(p.percent, p.millivolts));
+        s_pet->set_battery(p.battery ? p.percent : -1, p.charging, low);
+    }
+}
+
 static void ui_tick(lv_timer_t *t)
 {
     static uint32_t last;
     uint32_t now = esp_timer_get_time() / 1000;
+    dim_when_idle(now);
     if (last && now - last > s_worst_gap) {
         s_worst_gap = now - last;
     }
@@ -630,6 +662,10 @@ void app_main(void)
     chat_start(NULL);
 #endif
     motion_start(on_move);
+    power_start();
+    bsp_display_lock(-1);
+    lv_timer_ready(lv_timer_create(battery_tick, BATTERY_MS, NULL));
+    bsp_display_unlock();
     s_worst_gap = 0;
     ESP_LOGI(TAG, "%s is ready: tap to hear a line, hold to talk", s_pet->name);
     unsigned line = 0;
@@ -673,6 +709,11 @@ void app_main(void)
             say(s_lines[line++ % (sizeof(s_lines) / sizeof(s_lines[0]))], PET_SPEAKING);
         }
         sound_wait(); /* if nothing was said */
+        if (power_low()) { /* now, as somebody is there to hear it */
+            s_nudges = 0;
+            yawn();
+            say(LOW_BATTERY, PET_SPEAKING);
+        }
         ESP_LOGI(TAG, "worst UI gap %" PRIu32 " ms", s_worst_gap);
         s_worst_gap = 0;
         memory_log("after interaction");

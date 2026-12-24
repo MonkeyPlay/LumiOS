@@ -5,6 +5,7 @@
  * into a small transparent image at start-up. Only small parts move, so little is redrawn;
  * the exception is the listening face with its big eyes. */
 #include "pet.h"
+#include "glass.h"
 
 #include <math.h>
 #include <string.h>
@@ -1141,6 +1142,9 @@ static void show_state(void)
     show_love(state == PET_LOVE);
     show_listening();
     show_yawn(yawning);
+    /* The white arcs of the listening face must stay the only sign there, and drawing slows
+     * recognition down. */
+    glass_show(state != PET_LISTENING && state != PET_THINKING, !awake);
     show_mouth(state == PET_SURPRISED ? MOUTH_O : state == PET_LOVE ? MOUTH_LOVE : 0);
 }
 
@@ -1195,6 +1199,7 @@ static void pip_set_state(pet_state_t state)
 static void pip_create(lv_obj_t *parent)
 {
     lv_obj_set_style_bg_color(parent, lv_color_hex(FUR), 0);
+    glass_create(parent, FUR);
     for (int i = 0; i < HAIRS; i++) {
         for (int pose = 0; pose < HAIR_POSES; pose++) {
             layer_t *l = paint_hair(i, pose);
@@ -1297,4 +1302,5 @@ const pet_t pet_pip = {
     .set_state = pip_set_state,
     .set_mouth = pip_set_mouth,
     .set_still = pip_set_still,
+    .set_battery = glass_set_battery,
 };

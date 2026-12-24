@@ -28,6 +28,8 @@ typedef struct {
     /* While listening: attentive and nearly still, as drawing slows the recogniser down. It
      * must still show that the microphone is live. No effect in other states. */
     void (*set_still)(bool still);
+    /* What the battery display shows; -1 percent without a battery. */
+    void (*set_battery)(int percent, bool charging, bool low);
 } pet_t;
 
 extern const pet_t pet_pip;

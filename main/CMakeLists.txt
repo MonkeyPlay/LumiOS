@@ -5,12 +5,14 @@ else()
 endif()
 
 if(CONFIG_LUMIOS_CHAT_WIFI)
-    list(APPEND chosen "link.c")
+    list(APPEND chosen "net.c" "link.c" "claude.c" "reply.c")
+    set(texts "../relay/pip.txt")
 endif()
 
 idf_component_register(
-    SRCS "main.c" "audio.c" "yawn.c" "display.c" "selftest.c" "speech_gate.c" "chat.c" "pets/pip.c" ${chosen}
+    SRCS "main.c" "audio.c" "yawn.c" "display.c" "selftest.c" "speech_gate.c" "chat.c" "motion.c" "moves.c" "pets/pip.c" ${chosen}
     INCLUDE_DIRS "."
+    EMBED_TXTFILES ${texts}
 )
 
 # `flash` also writes the default voice (get it once with components/tts/fetch_voice.py).

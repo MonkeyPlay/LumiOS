@@ -63,7 +63,7 @@
 #define LISTEN_CHEEK  22
 #define LISTEN_MUZZLE 31
 #define POP_MS        420 /* the parts grow and slide into place, a little too far at first */
-#define SHRINK_MS     480 /* and back again */
+#define SHRINK_MS     240 /* and back again; it slows down the recogniser */
 #define FADE_MS       260 /* then the colours change */
 #define LISTEN_BROW   -62
 #define GAZE_X        12 /* the big eyes look this far to the side, pixels */
@@ -812,7 +812,15 @@ static void slide(lv_obj_t *obj, int y)
     }
 }
 
-/* While thinking, the eyes look up and wander from side to side. */
+/* Rests at one side, then moves quickly to the other. */
+static int32_t dart(const lv_anim_t *a)
+{
+    int32_t part = 1024 * a->act_time / a->duration;
+    int32_t k = LV_CLAMP(0, (part - 800) * 1024 / 224, 1024);
+    return a->start_value + (a->end_value - a->start_value) * k / 1024;
+}
+
+/* While thinking, the eyes look up and glance from side to side. */
 static void glance(bool on)
 {
     for (int i = 0; i < 2; i++) {
@@ -826,9 +834,9 @@ static void glance(bool on)
             lv_anim_set_var(&a, s_eye[i]);
             lv_anim_set_exec_cb(&a, set_glance);
             lv_anim_set_values(&a, -7, 7);
-            lv_anim_set_duration(&a, 700);
-            lv_anim_set_reverse_duration(&a, 700);
-            lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+            lv_anim_set_duration(&a, 900);
+            lv_anim_set_reverse_duration(&a, 900);
+            lv_anim_set_path_cb(&a, dart);
             lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
             lv_anim_start(&a);
         }
@@ -1073,6 +1081,23 @@ static void pip_set_mouth(int percent)
     show_mouth(open == 0 && s_state == PET_LOVE ? MOUTH_LOVE : open);
 }
 
+/* Drawing slows the recogniser down by a sixth, so hair and cheeks rest while Pip thinks. */
+static void rest(bool on)
+{
+    lv_anim_t *a[HAIRS + 2];
+    for (int i = 0; i < HAIRS; i++) {
+        a[i] = lv_anim_get(s_hair[i], set_hair);
+    }
+    for (int i = 0; i < 2; i++) {
+        a[HAIRS + i] = lv_anim_get(s_cheek[i], set_drop);
+    }
+    for (int i = 0; i < HAIRS + 2; i++) {
+        if (a[i] && lv_anim_is_paused(a[i]) != on) {
+            on ? lv_anim_pause(a[i]) : lv_anim_resume(a[i]);
+        }
+    }
+}
+
 static void show_state(void)
 {
     pet_state_t state = s_state;
@@ -1094,6 +1119,7 @@ static void show_state(void)
         lv_obj_set_flag(s_cheek[i], LV_OBJ_FLAG_HIDDEN, glowing);
     }
     glance(state == PET_THINKING);
+    rest(state == PET_THINKING);
     show_love(state == PET_LOVE);
     show_listening();
     show_yawn(yawning);

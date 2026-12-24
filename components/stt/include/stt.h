@@ -61,6 +61,8 @@ typedef struct {
     uint32_t sram_bytes;     // one contiguous internal block. Same text with any size, see README
     void *sram_block;        // use this block of sram_bytes, aligned to 64 bytes, and leave it to
                              // the caller. NULL: taken by stt_open(), returned by stt_close()
+    void *psram_block;       // the same for PSRAM: psram_bytes, at least what
+    uint32_t psram_bytes;    // stt_memory_needed() says, aligned to 64 bytes. NULL: taken and returned
     float input_gain;        // factor applied to the audio, 1 = unchanged
     int helper_core;         // 0 or 1. Call stt_transcribe() on the other core. -1 = the
                              // core that does not call stt_open()
@@ -77,6 +79,8 @@ typedef struct {
     .max_audio_ms = STT_MAX_AUDIO_MS,    \
     .sram_bytes = STT_SRAM_DEFAULT,      \
     .sram_block = NULL,                  \
+    .psram_block = NULL,                 \
+    .psram_bytes = 0,                    \
     .input_gain = 1.0f,                  \
     .helper_core = -1,                   \
     .helper_priority = 3,                \

@@ -17,7 +17,7 @@ tools/idf.sh -p /dev/cu.usbmodem101 flash monitor   # Ctrl+] exits the monitor
 
 If the board isn't detected, hold BOOT, tap RESET, then release BOOT.
 
-Tap the face and Pip says a line. Hold it and speak while Pip looks at you with big eyes, then let go, and Pip repeats the words in its own voice. This all happens on the board, without Wi-Fi. Nothing is saved or sent in a normal build.
+Tap the face and Pip says a line. Hold it and speak while Pip looks at you with big eyes, then let go, and Pip repeats the words in its own voice. This all happens on the board, without Wi-Fi. Nothing is saved or sent in a normal build. Pip also reacts when it is picked up or shaken.
 
 To show the recognised words on the screen and in the log while developing, delete `sdkconfig` and build with:
 
@@ -60,6 +60,16 @@ Without the cable, for a build with `sdkconfig.ito` and `sdkconfig.wifi` (the pr
 3. Run `tools/chat.sh wifi`, with `--claude` or `--deepseek` for real answers, on a computer in the same network.
 
 The computer calls out on the network and Pip opens one encrypted connection to it. Pip accepts only that computer's certificate, and the computer only Pip's token; both are made by `tools/wifi.sh` and kept in `relay/private/`. When the program stops, Pip repeats what it hears. Guest networks often keep devices apart, so that Pip and the computer cannot meet.
+
+### Without a computer
+
+Pip can also ask Claude directly:
+
+1. In the Claude Console, make a workspace with a low monthly spending limit and a key in it, only for Pip.
+2. Add `PIP_CLAUDE_KEY=...` to `relay/keys.env`, which git ignores.
+3. Run `tools/wifi.sh PORT --direct`. To go back, run it without `--direct`.
+
+Pip's storage is not encrypted, so someone with the toy and a cable could read this key. If the toy is lost, delete the key in the Console.
 
 ## Add a pet
 

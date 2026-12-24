@@ -10,9 +10,14 @@
 /* Gets sound as it is needed and must block while it plays. May run on another task. */
 typedef void (*voice_pcm_cb_t)(const int16_t *pcm, size_t count, void *ctx);
 
-/* Call once, after the memory card was mounted. `fast` is internal RAM the voice may use
- * while speaking, aligned to 64 bytes. False: Pip has no voice. */
-bool voice_init(void *fast, size_t size);
+/* Call once, after the memory card was mounted. The voice may use `fast` (internal RAM) and
+ * `big` (PSRAM) while speaking, both aligned to 64 bytes. False: Pip has no voice. */
+bool voice_init(void *fast, size_t fast_size, void *big, size_t big_size);
+
+/* Optional: get ready while waiting for the words, so that voice_say() starts sooner. Uses
+ * both blocks until voice_say() or voice_cancel(). */
+void voice_prepare(void);
+void voice_cancel(void);
 
 /* Speak and return when finished: "ok" or what went wrong. Do not use while listening. */
 const char *voice_say(const char *text, voice_pcm_cb_t on_pcm, void *ctx);

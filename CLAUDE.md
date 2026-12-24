@@ -65,9 +65,13 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 - `sdkconfig.dev`: developer build that shows and logs the transcript. Never use it for the child's toy.
 - `main/chat.c`: conversation over the USB cable, only with `CONFIG_LUMIOS_CHAT_USB` (developer build) and while `tools/chat.sh` runs. `relay/claude.py` calls Claude; `relay/relay.py` calls DeepSeek, checks requests and answers and holds the prompt; `relay/usb.py` is the cable link.
 - `main/voice.h`: what a voice offers. `main/voice_pico.c` is the default; `ito/voice.c` is used with `sdkconfig.ito`, which also switches to `partitions_ito.csv`. It loads `ito/female4.bin` (3.2 MB) from the microSD card into PSRAM at startup.
-- `main/link.c`: Wi-Fi and the encrypted connection to `relay/wifi.py`, with `sdkconfig.wifi`. It speaks the same lines as the USB cable. Fits only in the Ito build. Lowest free internal RAM measured with it: 9 KB.
+- `main/net.c`: Wi-Fi and its stored settings, with `sdkconfig.wifi`. Fits only in the Ito build. Lowest free internal RAM measured with it: 8 KB.
+- `main/link.c`: the encrypted connection to `relay/wifi.py`, with the same lines as the USB cable. `main/claude.c` is used instead if Pip was given a key: it asks Claude directly, and `main/reply.c` checks the answers like the relay does.
+- `relay/pip.txt`: Pip's rules for Claude, used by the relay and built into the firmware. The request in `main/chat.c` must match `relay/claude.py`.
 - `wifi.env`, `relay/private/` and `main/lines_local.h` (lines with names) are private and ignored by git. Never print or commit them.
 - `main/speech_gate.c`: passes only speech to the recogniser, since the wait grows with what it gets. Host test in `main/host_test/`.
+- `main/motion.c`: reads the motion sensor; `main/moves.c` tells from it whether Pip was picked up or shaken. Limits are at its top, host test in `main/host_test/`.
+- Sounds that must play at once ("Hmm...", "Ooh!", "Whoa!") are made by the voice at startup, `s_sounds` in `main/main.c`. The Ito voice spells out words without vowels such as "Mmm".
 - `main/display.c`: starts the screen. Do not go back to `bsp_display_start()`: its redraws need up to 47 KB of internal RAM and fail while the recogniser is open.
 - `components/tts`: SVOX Pico, read from the `voice` flash partition. The default voice, but the user finds it too robotic.
 - `main/pet.h`: the interface every pet implements. `main/pets/`: one file per pet.
@@ -79,6 +83,9 @@ Rules that are easy to break:
 - Internal RAM is the scarce resource. Put audio and models in PSRAM with `heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`, and log memory before and after each speech phase.
 - Listening, transcribing and speaking run one after another, and each returns its memory.
 - The recogniser and the Ito voice share one 64 KB internal block, `s_fast` in `main/main.c`, kept from startup. Do not take it per use: small blocks that are kept split the internal RAM, and then holding the face does not start listening.
+- The recogniser and the voice also share one PSRAM block, `s_big`. Without it, a connection made while Pip listens can split the memory, and Pip then understands nothing until it restarts.
+- Drawing slows recognition: keep the thinking face nearly still. The change back from the big eyes costs about 0.5 s.
+- Do not restart the board over USB right after flashing: USB can then stay silent until it is unplugged.
 - Pictures must be RGB565A8, RGB565 or A8 (`pack()` in `pip.c`): the other drawing routines are left out to save 76 KB of internal RAM.
 - `sdkconfig` is generated. Change `sdkconfig.defaults`, then delete `sdkconfig` and rebuild.
 
@@ -87,7 +94,7 @@ Rules that are easy to break:
 - Microphone audio never leaves the toy. Only text goes to the relay.
 - Never save or log audio or transcripts. The on-screen transcript is for developer builds only.
 - The microphone runs only while the face is held, and the listening face (big eyes, white arcs) must show whenever it is on, and only then. The user chose it instead of a red ring on 2026-12-23.
-- The DeepSeek key lives on the relay, never in firmware or git.
+- The DeepSeek key lives on the relay, never in firmware or git. The user allowed one exception on 2026-12-23: Pip may keep a Claude key of its own, with a low spending limit, in its settings storage. Never put the key from the relay on the toy.
 - Online conversation is off until an adult turns it on.
 
 ## Licences

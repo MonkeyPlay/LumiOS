@@ -2,10 +2,13 @@
 import json
 
 import anthropic
+import httpx2
 
 from relay import MOODS, PROMPTS, TIMEOUT_S, Rejected
 
-MODEL = "claude-opus-5-6"
+MODEL = "claude-sonnet-5-6"  # answers in about 0.9 s, Opus in 1.7 s
+# Stay connected between questions; the usual 5 s would mean connecting again each time.
+KEEP = httpx2.Limits(max_keepalive_connections=2, keepalive_expiry=180)
 FORMAT = {"type": "json_schema", "schema": {
     "type": "object",
     "properties": {"text": {"type": "string"}, "mood": {"type": "string", "enum": list(MOODS)}},
@@ -17,7 +20,8 @@ class Claude:
     def __init__(self, key, model=MODEL, **options):
         self.model = model
         # No retries: Pip stops waiting after 13 s.
-        self.client = anthropic.Anthropic(api_key=key, timeout=TIMEOUT_S, max_retries=0, **options)
+        self.client = anthropic.Anthropic(api_key=key, timeout=TIMEOUT_S, max_retries=0,
+                                          http_client=anthropic.DefaultHttpxClient(limits=KEEP), **options)
 
     def __call__(self, character, text, turns):
         messages = []

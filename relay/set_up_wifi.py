@@ -45,23 +45,37 @@ def settings():
     return name, password
 
 
+def pip_key():
+    """Pip's own key. Someone with the toy and a cable could read it, so not the one used here."""
+    file = ROOT / "relay" / "keys.env"
+    keys = dict(line.split("=", 1) for line in file.read_text().splitlines() if "=" in line) if file.exists() else {}
+    key = keys.get("PIP_CLAUDE_KEY", "").strip().strip("\"'")
+    if not key:
+        sys.exit("Make a key only for Pip, in a workspace with a low spending limit, and add it to relay/keys.env:\n"
+                 "  PIP_CLAUDE_KEY=...")
+    if key == keys.get("CLAUDE_KEY", "").strip().strip("\"'"):
+        sys.exit("PIP_CLAUDE_KEY must be a key of its own, so that it can be cancelled if the toy is lost.")
+    return key
+
+
 def main():
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--forget"):
-        sys.exit("Usage: tools/wifi.sh PORT [--forget]")
-    forget = len(sys.argv) == 3
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--forget", "--direct")):
+        sys.exit("Usage: tools/wifi.sh PORT [--direct | --forget]")
+    forget, direct = sys.argv[2:] == ["--forget"], sys.argv[2:] == ["--direct"]
     message = {}
     if not forget:
         name, password = settings()
-        cert, token = identity()
-        message = {"name": name, "password": password, "token": token, "cert": cert}
+        message = {"name": name, "password": password}
+        if direct:
+            message["key"] = pip_key()
+        else:
+            message["cert"], message["token"] = identity()
     line = b"\n@WIFI " + json.dumps(message).encode() + b"\n"
 
     port = serial.Serial(sys.argv[1], 115200, timeout=0.1, write_timeout=5)
-    port.dtr = False  # restart Pip, so that it is known to listen
-    port.rts = True
-    time.sleep(0.2)
-    port.rts = False
-    text, sent, end = "", False, time.monotonic() + 60
+    # No restart from here: right after installing, that can silence the USB link until Pip is
+    # unplugged. Pip restarts itself when it has the settings; until then, send them again.
+    text, sent, send_at, end = "", False, time.monotonic() + 1, time.monotonic() + 75
     while time.monotonic() < end:
         try:
             text += port.read(4096).decode(errors="replace")
@@ -72,16 +86,23 @@ def main():
             except (serial.SerialException, OSError):
                 pass
             continue
-        if not sent and "is ready" in text:
-            time.sleep(1)
+        if "settings stored" not in text and time.monotonic() > send_at:
             port.write(line)
+            send_at = time.monotonic() + 8
+        if not sent and "settings stored" in text:
             sent = True
-            print("Settings sent. Pip restarts and tries them.", flush=True)
-        if sent and "settings were not stored" in text:
+            print("Settings stored. Pip restarts and tries them.", flush=True)
+        if "settings were not stored" in text:
             sys.exit("Pip could not store the settings.")
         if sent and forget and "Wi-Fi is not set up" in text.split("settings stored")[-1]:
             return print("Pip has forgotten the Wi-Fi settings.")
-        if sent and "on the home network" in text.split("settings stored")[-1]:
+        after = text.split("settings stored")[-1]
+        if sent and direct:
+            if "the key was refused" in after:
+                sys.exit("Pip is on the network, but Claude refused the key.")
+            if "claude: connected: 200" in after:
+                return print("Pip talks to Claude by itself. No computer is needed any more.")
+        elif sent and "on the home network" in after:
             return print("Pip is on the home network. Now start: tools/chat.sh wifi")
     reasons = re.findall(r"no Wi-Fi \(reason (\d+)\)", text)
     if reasons:

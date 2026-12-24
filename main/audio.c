@@ -59,7 +59,7 @@ int audio_level(const int16_t *pcm, size_t count)
     return level > 100 ? 100 : level;
 }
 
-size_t audio_listen(size_t max, volatile bool *keep_going,
+size_t audio_listen(size_t max, volatile bool *keep_going, int tail,
                     bool (*on_block)(const int16_t *pcm, void *ctx), void *ctx)
 {
     static int16_t raw[AUDIO_BLOCK * CHANNELS], mono[AUDIO_BLOCK];
@@ -67,7 +67,7 @@ size_t audio_listen(size_t max, volatile bool *keep_going,
         esp_codec_dev_read(s_mic, raw, sizeof(raw));
     }
     size_t n = 0;
-    while (*keep_going && n + AUDIO_BLOCK <= max) {
+    while ((*keep_going || tail-- > 0) && n + AUDIO_BLOCK <= max) {
         if (esp_codec_dev_read(s_mic, raw, sizeof(raw)) != ESP_CODEC_DEV_OK) {
             ESP_LOGE(TAG, "mic read failed");
             break;
@@ -97,7 +97,7 @@ static bool store_block(const int16_t *pcm, void *ctx)
 
 size_t audio_record(int16_t *out, size_t max, volatile bool *keep_going)
 {
-    return audio_listen(max, keep_going, store_block, &out);
+    return audio_listen(max, keep_going, 0, store_block, &out);
 }
 
 void audio_play(const int16_t *pcm, size_t count, void (*on_level)(int percent))

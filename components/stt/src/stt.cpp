@@ -323,6 +323,18 @@ namespace speech
         return length;
     }
 
+    // The next part of the caller's PSRAM block, or memory of its own if there is none
+    static void *TakePsram(const stt_config_t &config, size_t *used, const size_t size)
+    {
+        if (config.psram_block == nullptr)
+        {
+            return port::Alloc(port::Memory::Psram, size);
+        }
+        void *const part{static_cast<uint8_t *>(config.psram_block) + *used};
+        *used += (size + 63) / 64 * 64;
+        return *used <= config.psram_bytes ? part : nullptr;
+    }
+
     static stt_err_t OpenAll(stt_recogniser *h)
     {
         const stt_config_t &config{h->config};
@@ -336,11 +348,12 @@ namespace speech
             return STT_ERR_NO_SRAM;
         }
         h->psram_pool_bytes = PsramPool(chunks);
-        h->psram_pool = static_cast<uint8_t *>(port::Alloc(port::Memory::Psram, h->psram_pool_bytes));
-        h->ring = static_cast<int16_t *>(port::Alloc(port::Memory::Psram, kRingSamples * sizeof(int16_t)));
-        h->window = static_cast<int16_t *>(port::Alloc(port::Memory::Psram, kWindow * sizeof(int16_t)));
-        h->embeddings = static_cast<float *>(port::Alloc(
-            port::Memory::Psram, MaxRows(chunks) * conformer::kEmbeddingDimension * sizeof(float)));
+        size_t used{0};
+        h->psram_pool = static_cast<uint8_t *>(TakePsram(config, &used, h->psram_pool_bytes));
+        h->ring = static_cast<int16_t *>(TakePsram(config, &used, kRingSamples * sizeof(int16_t)));
+        h->window = static_cast<int16_t *>(TakePsram(config, &used, kWindow * sizeof(int16_t)));
+        h->embeddings = static_cast<float *>(TakePsram(
+            config, &used, MaxRows(chunks) * conformer::kEmbeddingDimension * sizeof(float)));
         if (h->psram_pool == nullptr || h->ring == nullptr || h->window == nullptr || h->embeddings == nullptr)
         {
             return STT_ERR_NO_PSRAM;
@@ -383,10 +396,13 @@ namespace speech
         s.work = s.idle = s.job_done = nullptr;
         g_model.Close();
         tlib::heap::Deinitialize();
-        port::Free(h->embeddings);
-        port::Free(h->window);
-        port::Free(h->ring);
-        port::Free(h->psram_pool);
+        if (h->config.psram_block == nullptr)
+        {
+            port::Free(h->embeddings);
+            port::Free(h->window);
+            port::Free(h->ring);
+            port::Free(h->psram_pool);
+        }
         if (h->sram_pool != h->config.sram_block)
         {
             port::Free(h->sram_pool);

@@ -17,10 +17,13 @@ static bool on_block(const int16_t *pcm, size_t count, void *ctx)
     return true;
 }
 
-bool voice_init(void *fast, size_t size)
+bool voice_init(void *fast, size_t fast_size, void *big, size_t big_size)
 {
     return true;
 }
+
+void voice_prepare(void) {} /* it starts at once */
+void voice_cancel(void) {}
 
 const char *voice_say(const char *text, voice_pcm_cb_t on_pcm, void *ctx)
 {

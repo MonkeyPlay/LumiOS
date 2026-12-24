@@ -71,7 +71,9 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 - `wifi.env`, `relay/private/` and `main/lines_local.h` (lines with names) are private and ignored by git. Never print or commit them.
 - `main/speech_gate.c`: passes only speech to the recogniser, since the wait grows with what it gets. Host test in `main/host_test/`.
 - `main/motion.c`: reads the motion sensor; `main/moves.c` tells from it whether Pip was picked up or shaken. Limits are at its top, host test in `main/host_test/`.
-- Sounds that must play at once ("Hmm...", "Ooh!", "Whoa!") are made by the voice at startup, `s_sounds` in `main/main.c`. The Ito voice spells out words without vowels such as "Mmm".
+- `main/sounds.c`: sounds that must play at once, in Pip's voice, 20% slower than speech. Made once and kept on the memory card in `pip/`; raise `VERSION` there if the voice changes. The reactions and waiting sounds are held in PSRAM. The openings ("Ooh!", "Oh no!") are read when needed, because all of them together leave the voice without memory. The Ito voice spells out words without vowels such as "Mmm".
+- `main/openers.h`: Claude begins its answer with one of these, and Pip plays it at once while the voice makes the rest. The list in `relay/pip.txt` must be the same; `relay/test_relay.py` checks it.
+- `recognise()` in `main/main.c`: listening runs on its own task, and recognising starts at the first pause while the face is still held (`stt_try()`). If more is said, it stops and starts again with everything.
 - `main/display.c`: starts the screen. Do not go back to `bsp_display_start()`: its redraws need up to 47 KB of internal RAM and fail while the recogniser is open.
 - `components/tts`: SVOX Pico, read from the `voice` flash partition. The default voice, but the user finds it too robotic.
 - `main/pet.h`: the interface every pet implements. `main/pets/`: one file per pet.

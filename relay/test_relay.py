@@ -4,6 +4,8 @@ import http.server
 import io
 import json
 import os
+import pathlib
+import re
 import socket
 import ssl
 import subprocess
@@ -12,7 +14,7 @@ import threading
 import unittest
 
 import wifi
-from relay import DeepSeek, Rejected, Relay, check_reply, check_request, mock
+from relay import PROMPTS, DeepSeek, Rejected, Relay, check_reply, check_request, mock
 
 try:
     from claude import Claude
@@ -49,6 +51,14 @@ class Requests(unittest.TestCase):
             relay.answer(ask())
         now[0] = 61
         relay.answer(ask())
+
+
+class Openings(unittest.TestCase):
+    def test_same_in_prompt_and_firmware(self):
+        header = (pathlib.Path(__file__).parent.parent / "main/openers.h").read_text()
+        ready = re.findall(r'"([^"]+)"', header.split("#define OPENERS")[1])
+        asked = re.search(r"Begin with one of these openings.*?: (.*?) Do not", PROMPTS["pip"])[1]
+        self.assertEqual(ready, re.findall(r'"([^"]+)"', asked))
 
 
 class Replies(unittest.TestCase):

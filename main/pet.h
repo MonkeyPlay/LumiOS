@@ -25,6 +25,9 @@ typedef struct {
     void (*set_state)(pet_state_t state);
     /* Mouth opening while speaking, 0 (closed) to 100. */
     void (*set_mouth)(int percent);
+    /* While listening: attentive and nearly still, as drawing slows the recogniser down. It
+     * must still show that the microphone is live. No effect in other states. */
+    void (*set_still)(bool still);
 } pet_t;
 
 extern const pet_t pet_pip;

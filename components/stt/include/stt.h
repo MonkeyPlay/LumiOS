@@ -118,6 +118,11 @@ stt_err_t stt_push(stt_handle_t h, const int16_t *samples, size_t count);
 // utterance is discarded in every case.
 stt_err_t stt_transcribe(stt_handle_t h, char *text, size_t text_size, stt_stats_t *stats);
 
+// The same for the audio pushed so far, but keeps it: more can be pushed afterwards. For
+// starting early, at a pause that may turn out not to be the end. Returns STT_ERR_CANCELLED
+// after the current model layer once *stop is true. Do not push while it runs.
+stt_err_t stt_try(stt_handle_t h, char *text, size_t text_size, stt_stats_t *stats, const volatile bool *stop);
+
 // Discards the audio pushed so far.
 void stt_reset(stt_handle_t h);
 

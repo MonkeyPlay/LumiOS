@@ -15,10 +15,12 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
+#include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "motion.h"
 #include "pet.h"
 #include "selftest.h"
+#include "sounds.h"
 #include "speech_gate.h"
 #include "stt.h"
 #include "voice.h"
@@ -58,6 +60,7 @@ static const char *const s_lines[] = {
 #if __has_include("lines_local.h")
 #include "lines_local.h"
 #endif
+    "Who is it?",
     "I was just resting my whiskers.",
     "Oh, hello! I was dreaming about puddles.",
     "That tickles! Do it again.",
@@ -105,6 +108,13 @@ static void show_mouth(int percent)
 {
     bsp_display_lock(-1);
     s_pet->set_mouth(percent);
+    bsp_display_unlock();
+}
+
+static void show_still(bool still)
+{
+    bsp_display_lock(-1);
+    s_pet->set_still(still);
     bsp_display_unlock();
 }
 
@@ -159,80 +169,6 @@ static void on_touch(lv_event_t *e)
         break;
     default:
         break;
-    }
-}
-
-/* Short sounds that play at once: Pip's voice needs a second to start, and it cannot speak
- * while the recogniser works. It makes them once at startup. */
-typedef enum { SOUND_HMM, SOUND_OOH, SOUND_WHOA, SOUNDS } sound_t;
-#define SOUND_MAX (AUDIO_RATE * 3 / 2)
-static struct {
-    const char *text;
-    int volume; /* percent of normal speech */
-    int16_t *pcm;
-    size_t size;
-} s_sounds[SOUNDS] = {
-    [SOUND_HMM] = {"Hmm...", 60},
-    [SOUND_OOH] = {"Ooh!", 80},
-    [SOUND_WHOA] = {"Whoa!", 100},
-};
-static sound_t s_sound;
-static bool s_sounding;
-static SemaphoreHandle_t s_sound_start, s_sound_end;
-
-static void keep_sound(const int16_t *pcm, size_t count, void *ctx)
-{
-    int i = (intptr_t)ctx;
-    size_t *size = &s_sounds[i].size;
-    for (size_t k = 0; k < count && *size < SOUND_MAX; k++) {
-        if (*size || abs(pcm[k]) > 200) { /* without the silence before it */
-            s_sounds[i].pcm[(*size)++] = pcm[k] * s_sounds[i].volume / 100;
-        }
-    }
-}
-
-static void sound_task(void *arg)
-{
-    while (true) {
-        xSemaphoreTake(s_sound_start, portMAX_DELAY);
-        audio_play(s_sounds[s_sound].pcm, s_sounds[s_sound].size, NULL);
-        xSemaphoreGive(s_sound_end);
-    }
-}
-
-/* Without memory for them, Pip just leaves them out. */
-static void sounds_init(void)
-{
-    s_sound_start = xSemaphoreCreateBinary();
-    s_sound_end = xSemaphoreCreateBinary();
-    if (!s_sound_start || !s_sound_end ||
-        xTaskCreatePinnedToCoreWithCaps(sound_task, "sound", 4096, NULL, 12, NULL, 1, MALLOC_CAP_SPIRAM) != pdPASS) {
-        return;
-    }
-    for (int i = 0; i < SOUNDS; i++) {
-        s_sounds[i].pcm = heap_caps_malloc(SOUND_MAX * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-        if (s_sounds[i].pcm) {
-            voice_say(s_sounds[i].text, keep_sound, (void *)(intptr_t)i);
-            ESP_LOGI(TAG, "sound %d: %u ms", i, (unsigned)(s_sounds[i].size * 1000 / AUDIO_RATE));
-        }
-    }
-}
-
-static void sound(sound_t which)
-{
-    if (s_sounds[which].size && !s_sounding) {
-        s_sounding = true;
-        s_sound = which;
-        xSemaphoreGive(s_sound_start);
-    }
-}
-
-/* Before anything else is played or recorded. */
-static void sound_wait(void)
-{
-    if (s_sounding) {
-        xSemaphoreTake(s_sound_end, portMAX_DELAY);
-        s_sounding = false;
     }
 }
 
@@ -296,26 +232,40 @@ static void show_transcript(const char *text)
 #endif
 }
 
+/* Listening runs on its own task, so that recognising can start at a pause while the
+ * microphone is still on. What the gate passes waits in s_heard. */
+#define HEARD_BYTES (2 * AUDIO_RATE * sizeof(int16_t))
+static StreamBufferHandle_t s_heard;
+static EXT_RAM_BSS_ATTR uint8_t s_heard_space[HEARD_BYTES + 1];
+static SemaphoreHandle_t s_listen, s_listened;
+
 typedef struct {
-    stt_handle_t stt;
-    stt_err_t err;
-    unsigned lost; /* blocks the recogniser could not take */
-    speech_gate_t *gate;
+    speech_gate_t gate;
+    unsigned lost;          /* blocks that found no room */
+    size_t samples;         /* listened to, with silence */
+    int64_t released;
+    volatile bool pause;    /* something was said, and now it is quiet */
+    volatile bool more;     /* more was said: what is being recognised is not all */
+    volatile bool full;     /* the recogniser takes no more */
+    volatile bool done;     /* the microphone is off */
 #if CONFIG_LUMIOS_SHOW_TRANSCRIPT
     uint16_t levels[LISTEN_MAX_MS / 20]; /* loudness only, to tune the speech gate */
     int blocks;
 #endif
 } listen_t;
+static EXT_RAM_BSS_ATTR listen_t s_l;
 
 static bool on_speech_heard(const int16_t *pcm, void *ctx)
 {
     listen_t *l = ctx;
-    l->err = stt_push(l->stt, pcm, AUDIO_BLOCK);
-    if (l->err == STT_ERR_OVERRUN) {
+    const size_t size = AUDIO_BLOCK * sizeof(int16_t);
+    if (xStreamBufferSpacesAvailable(s_heard) < size) {
         l->lost++;
-        return true;
+    } else {
+        xStreamBufferSend(s_heard, pcm, size, 0);
+        l->more = true; /* after sending, see recognise() */
     }
-    return l->err == STT_OK;
+    return true;
 }
 
 static bool on_sound(const int16_t *pcm, void *ctx)
@@ -326,10 +276,83 @@ static bool on_sound(const int16_t *pcm, void *ctx)
         l->levels[l->blocks++] = speech_gate_level(pcm);
     }
 #endif
-    if (!s_holding && l->gate->remaining <= GATE_AFTER + 1 - TAIL_QUIET) {
+    if (l->full || (!s_holding && l->gate.remaining <= GATE_AFTER + 1 - TAIL_QUIET)) {
         return false; /* released, and nobody is speaking */
     }
-    return speech_gate_push(l->gate, pcm, on_speech_heard, l);
+    speech_gate_push(&l->gate, pcm, on_speech_heard, l);
+    l->pause = l->gate.heard && l->gate.remaining == 0;
+    return true;
+}
+
+static void listen_task(void *arg)
+{
+    while (true) {
+        xSemaphoreTake(s_listen, portMAX_DELAY);
+        listen_t *l = &s_l;
+        show(PET_LISTENING);
+        l->samples = audio_listen(LISTEN_MAX_MS * (AUDIO_RATE / 1000), &s_holding, TAIL_BLOCKS, on_sound, l);
+        l->released = esp_timer_get_time();
+        show(PET_THINKING);
+        if (l->gate.heard) {
+            sound_waiting();
+        }
+        l->done = true;
+        xSemaphoreGive(s_listened);
+    }
+}
+
+static bool listen_init(void)
+{
+    static StaticStreamBuffer_t buffer;
+    s_heard = xStreamBufferCreateStatic(sizeof(s_heard_space), 1, s_heard_space, &buffer);
+    s_listen = xSemaphoreCreateBinary();
+    s_listened = xSemaphoreCreateBinary();
+    return s_heard && s_listen && s_listened &&
+           xTaskCreatePinnedToCoreWithCaps(listen_task, "listen", 6144, NULL, 6, NULL, 0, MALLOC_CAP_SPIRAM) == pdPASS;
+}
+
+/* Recognise what is heard until the microphone is off. Starts at every pause, and again if
+ * more is said. Gives the number of starts. */
+static stt_err_t recognise(stt_handle_t stt, listen_t *l, char *text, size_t size, stt_stats_t *st, int *tries)
+{
+    static int16_t block[AUDIO_BLOCK];
+    stt_err_t err = STT_OK;
+    bool complete = true; /* `text` is all that was heard */
+    bool still = false;
+    text[0] = '\0';
+    while (err == STT_OK) {
+        bool done = l->done; /* read before s_heard, or the last sound could be missed */
+        if (!l->full && xStreamBufferReceive(s_heard, block, sizeof(block), pdMS_TO_TICKS(10))) {
+            complete = false;
+            if (still) {
+                show_still(still = false);
+            }
+            while ((err = stt_push(stt, block, AUDIO_BLOCK)) == STT_ERR_OVERRUN) {
+                vTaskDelay(pdMS_TO_TICKS(10)); /* it works through what waited in s_heard */
+            }
+            if (err == STT_ERR_FULL) {
+                l->full = true;
+                err = STT_OK;
+            }
+        } else if (complete && done) {
+            break;
+        } else if (!complete && (done || l->pause || l->full)) {
+            l->more = false;
+            if (!l->full && !xStreamBufferIsEmpty(s_heard)) {
+                continue;
+            }
+            static const volatile bool never;
+            (*tries)++;
+            show_still(still = true);
+            err = stt_try(stt, text, size, st, l->full ? &never : &l->more);
+            complete = err == STT_OK;
+            err = err == STT_ERR_CANCELLED ? STT_OK : err;
+        } else if (l->full) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    memset(block, 0, sizeof(block));
+    return err;
 }
 
 _Static_assert(GATE_BLOCK == AUDIO_BLOCK, "the gate takes whole microphone blocks");
@@ -356,10 +379,19 @@ static void respond(char *text, size_t size, int64_t released)
         face = result == CHAT_OK ? face : PET_SPEAKING;
     }
 #endif
+    int64_t speech = sound_opener(&words, show_mouth) ? esp_timer_get_time() : 0;
     if (surprised) {
         show(PET_SURPRISED); /* until the voice starts, about a second later */
+    } else if (speech) {
+        show(face);
     }
-    int64_t speech = say(words, face);
+    if (*words) {
+        int64_t first = say(words, face);
+        speech = speech ? speech : first;
+    } else {
+        voice_cancel();
+        sound_wait();
+    }
     if (face == PET_LOVE) {
         vTaskDelay(pdMS_TO_TICKS(LOVE_MS));
     }
@@ -425,17 +457,11 @@ static bool talk(void)
     config.sram_bytes = FAST_BYTES;
     config.psram_block = s_big;
     config.psram_bytes = s_big_bytes;
-    listen_t l = {.gate = heap_caps_calloc(1, sizeof(speech_gate_t), MALLOC_CAP_SPIRAM)};
-    if (!l.gate) {
-        ESP_LOGE(TAG, "no memory to listen");
-        say(SORRY, PET_SPEAKING);
-        return true;
-    }
     int64_t t0 = esp_timer_get_time();
-    stt_err_t err = stt_open(&config, &l.stt);
+    stt_handle_t stt;
+    stt_err_t err = stt_open(&config, &stt);
     if (err != STT_OK) {
         ESP_LOGE(TAG, "speech recognition unavailable: %s", stt_err_name(err));
-        heap_caps_free(l.gate);
         say(SORRY, PET_SPEAKING);
         return true;
     }
@@ -445,40 +471,39 @@ static bool talk(void)
     lv_label_set_text(s_transcript, ""); /* it would cover the face */
     bsp_display_unlock();
 #endif
-    show(PET_LISTENING);
+    listen_t *l = &s_l;
+    memset(l, 0, sizeof(*l));
+    xSemaphoreGive(s_listen);
 #if CONFIG_LUMIOS_CHAT
     chat_wake();
 #endif
-    size_t n = audio_listen(LISTEN_MAX_MS * (AUDIO_RATE / 1000), &s_holding, TAIL_BLOCKS, on_sound, &l);
-    int64_t released = esp_timer_get_time();
-    show(PET_THINKING);
-    bool stray = !l.gate->heard && n < STRAY_MS * (AUDIO_RATE / 1000);
-    if (l.gate->heard) {
-        sound(SOUND_HMM);
-    }
-    int background = l.gate->floor;
-    speech_gate_reset(l.gate); /* wipe the sound it holds */
-    heap_caps_free(l.gate);
+    stt_stats_t st = {0};
+    int tries = 0;
+    err = recognise(stt, l, text, sizeof(s_text), &st, &tries);
+    l->full = true; /* after an error: stop listening */
+    xSemaphoreTake(s_listened, portMAX_DELAY);
+    int64_t done = esp_timer_get_time(), released = l->released;
     memory_log("recogniser open");
+    stt_close(stt);
+    bool stray = !l->gate.heard && l->samples < STRAY_MS * (AUDIO_RATE / 1000);
+    if (!stray) {
+        ESP_LOGI(TAG, "listened %u ms, speech %u ms, background %d (open %lld ms, lost %u blocks), recognised %lld ms after release in %d tries, last %u ms, words %u ms: %s, rms=%u peak=%u",
+                 (unsigned)(l->samples * 1000 / AUDIO_RATE), (unsigned)st.audio_ms, l->gate.floor, (opened - t0) / 1000, l->lost, (done - released) / 1000,
+                 tries, (unsigned)st.transcribe_ms, (unsigned)st.decode_ms, stt_err_name(err), (unsigned)st.audio_rms, (unsigned)st.audio_peak);
+#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
+        printf("LEVELS");
+        for (int i = 0; i < l->blocks; i++) {
+            printf(" %u", l->levels[i]);
+        }
+        printf("\n");
+#endif
+    }
+    memset(l, 0, sizeof(*l)); /* wipe the sound that was held */
+    xStreamBufferReset(s_heard);
+    memset(s_heard_space, 0, sizeof(s_heard_space));
     if (stray) {
-        stt_close(l.stt);
         return false;
     }
-
-    stt_stats_t st;
-    err = stt_transcribe(l.stt, text, sizeof(s_text), &st);
-    int64_t done = esp_timer_get_time();
-    stt_close(l.stt);
-    ESP_LOGI(TAG, "listened %u ms, speech %u ms, background %d (open %lld ms, lost %u blocks), recognised in %lld ms, words %u ms: %s, rms=%u peak=%u",
-             (unsigned)(n * 1000 / AUDIO_RATE), (unsigned)st.audio_ms, background, (opened - t0) / 1000, l.lost, (done - released) / 1000,
-             (unsigned)st.decode_ms, stt_err_name(err), (unsigned)st.audio_rms, (unsigned)st.audio_peak);
-#if CONFIG_LUMIOS_SHOW_TRANSCRIPT
-    printf("LEVELS");
-    for (int i = 0; i < l.blocks; i++) {
-        printf(" %u", l.levels[i]);
-    }
-    printf("\n");
-#endif
     if (err != STT_OK) {
         text[0] = '\0';
     }
@@ -529,6 +554,10 @@ void app_main(void)
         ESP_LOGE(TAG, "no memory for speech");
         return;
     }
+    if (!listen_init()) {
+        ESP_LOGE(TAG, "no memory to listen");
+        return;
+    }
     if (!voice_init(s_fast, FAST_BYTES, s_big, s_big_bytes)) {
         ESP_LOGE(TAG, "%s has no voice", s_pet->name);
     } else {
@@ -563,7 +592,7 @@ void app_main(void)
         if (s_typed) {
             s_typed = false;
             show(PET_THINKING);
-            sound(SOUND_HMM);
+            sound_waiting();
             respond(s_text, sizeof(s_text), esp_timer_get_time());
         } else
 #endif

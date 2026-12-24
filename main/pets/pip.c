@@ -1098,6 +1098,24 @@ static void rest(bool on)
     }
 }
 
+/* The big eyes look straight at the child and the arcs stop flickering. */
+static void pip_set_still(bool still)
+{
+    if (s_state != PET_LISTENING) {
+        return;
+    }
+    rest(still);
+    if (still) {
+        lv_timer_pause(s_look);
+        move_gaze((lv_point_t){0, 0}, 170);
+        lv_anim_delete(s_waves, set_opa);
+        set_opa(s_waves, LV_OPA_COVER);
+    } else {
+        lv_timer_resume(s_look);
+        repeat(s_waves, set_opa, LV_OPA_COVER, LV_OPA_30, 450, 450);
+    }
+}
+
 static void show_state(void)
 {
     pet_state_t state = s_state;
@@ -1278,4 +1296,5 @@ const pet_t pet_pip = {
     .create = pip_create,
     .set_state = pip_set_state,
     .set_mouth = pip_set_mouth,
+    .set_still = pip_set_still,
 };

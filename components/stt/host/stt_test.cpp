@@ -129,6 +129,45 @@ static void TestOddLengths(const std::string &model, stt_model_source_t source)
     CHECK(g_live_objects == 0);
 }
 
+// Trying early must not change what is recognised at the end
+static void TestTry(const std::string &model, stt_model_source_t source)
+{
+    std::vector<int16_t> audio(50000);
+    std::ifstream clip("clips/4_story.wav", std::ios::binary);
+    if (clip && clip.seekg(44))
+        clip.read(reinterpret_cast<char *>(audio.data()), audio.size() * 2);
+    else
+        for (auto &v : audio)
+            v = rand() % 6001 - 3000;
+    const stt_config_t config{Config(model, source)};
+    stt_handle_t h;
+    CHECK(stt_open(&config, &h) == STT_OK);
+    const auto push = [&](size_t from, size_t to)
+    {
+        for (; from < to; from += std::min<size_t>(320, to - from))
+            while (stt_push(h, &audio[from], std::min<size_t>(320, to - from)) == STT_ERR_OVERRUN)
+                std::this_thread::sleep_for(std::chrono::microseconds(100));
+    };
+    char whole[STT_TEXT_MAX], text[STT_TEXT_MAX];
+    push(0, audio.size());
+    CHECK(stt_transcribe(h, whole, sizeof(whole), nullptr) == STT_OK);
+    printf("whole clip: \"%s\"\n", whole);
+    volatile bool stop{false};
+    for (size_t pause : {1000, 5760, 6200, 20000, 31111, 49999})
+    {
+        push(0, pause);
+        CHECK(stt_try(h, text, sizeof(text), nullptr, &stop) == STT_OK);
+        stop = true;
+        CHECK(pause < 1600 || stt_try(h, text, sizeof(text), nullptr, &stop) == STT_ERR_CANCELLED);
+        stop = false;
+        push(pause, audio.size());
+        CHECK(stt_try(h, text, sizeof(text), nullptr, &stop) == STT_OK && strcmp(text, whole) == 0);
+        CHECK(stt_transcribe(h, text, sizeof(text), nullptr) == STT_OK && strcmp(text, whole) == 0);
+    }
+    stt_close(h);
+    CHECK(g_live_objects == 0);
+}
+
 static void TestDecoderSetting(const std::string &model)
 {
     stt_config_t config{Config(model, STT_MODEL_PARTITION)};
@@ -251,6 +290,8 @@ int main(int argc, char **argv)
     TestAllocationFailures(model, STT_MODEL_FILE);
     TestBadModels(model, argv[2]);
     TestDecoderSetting(model);
+    TestTry(model, STT_MODEL_PARTITION);
+    TestTry(model, STT_MODEL_FILE);
     TestOddLengths(model, STT_MODEL_PARTITION);
     TestOddLengths(model, STT_MODEL_FILE);
     TestEveryLength(model);

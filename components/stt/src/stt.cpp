@@ -133,6 +133,7 @@ struct stt_recogniser
     uint64_t square_sum;
     uint32_t peak;
     int64_t last_yield_us;
+    const volatile bool *stop; // of stt_try(), or null
 
     speech::ExtraWords extra_words;
 };
@@ -262,7 +263,7 @@ namespace speech
             port::Yield();
             h->last_yield_us = port::NowUs();
         }
-        return !s.cancel && g_model.Error() == STT_OK;
+        return !s.cancel && !(h->stop != nullptr && *h->stop) && g_model.Error() == STT_OK;
     }
 
     // Forgets the utterance, including the recording itself. Helper must be idle.
@@ -485,7 +486,7 @@ extern "C" stt_err_t stt_push(stt_handle_t h, const int16_t *samples, const size
     return STT_OK;
 }
 
-extern "C" stt_err_t stt_transcribe(stt_handle_t h, char *text, const size_t text_size, stt_stats_t *stats)
+static stt_err_t Transcribe(stt_handle_t h, char *text, const size_t text_size, stt_stats_t *stats)
 {
     if (h == nullptr || text == nullptr || text_size == 0)
     {
@@ -541,7 +542,31 @@ extern "C" stt_err_t stt_transcribe(stt_handle_t h, char *text, const size_t tex
         stats->text_length = text_length;
         stats->decode_ms = decode_us / 1000;
     }
-    Clear(h);
+    return err;
+}
+
+extern "C" stt_err_t stt_transcribe(stt_handle_t h, char *text, const size_t text_size, stt_stats_t *stats)
+{
+    const stt_err_t err{Transcribe(h, text, text_size, stats)};
+    if (err != STT_ERR_ARG)
+    {
+        Clear(h);
+    }
+    return err;
+}
+
+extern "C" stt_err_t stt_try(stt_handle_t h, char *text, const size_t text_size, stt_stats_t *stats, const volatile bool *stop)
+{
+    if (h == nullptr || stop == nullptr)
+    {
+        return STT_ERR_ARG;
+    }
+    h->stop = stop;
+    const stt_err_t err{Transcribe(h, text, text_size, stats)};
+    h->stop = nullptr;
+    // Only whole chunks stay encoded: the rest was padded and is still in the ring
+    h->rows = s.consumed / kChunkSize * kChunkRows;
+    g_model.ClearError();
     return err;
 }
 

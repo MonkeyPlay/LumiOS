@@ -19,5 +19,8 @@ bool voice_init(void *fast, size_t fast_size, void *big, size_t big_size);
 void voice_prepare(void);
 void voice_cancel(void);
 
+/* In percent of Pip's normal speed, for everything said from now on. */
+void voice_speed(int percent);
+
 /* Speak and return when finished: "ok" or what went wrong. Do not use while listening. */
 const char *voice_say(const char *text, voice_pcm_cb_t on_pcm, void *ctx);

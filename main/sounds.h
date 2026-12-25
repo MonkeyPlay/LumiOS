@@ -7,9 +7,9 @@
 /* Short sounds in Pip's voice, ready to play at once: the voice itself needs a second to
  * start, and it cannot speak while the recogniser works. */
 typedef enum {
-    SOUND_OOH,     /* picked up */
     SOUND_WHOA,    /* shaken */
     SOUND_WAITING, /* the first of several, see sound_waiting() */
+    SOUND_HMM = 100, /* picked up; the only one that is a recording */
 } sound_t;
 
 /* Call once, after voice_init(). Makes the sounds, or reads them from the memory card if it

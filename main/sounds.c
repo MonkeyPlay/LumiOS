@@ -14,6 +14,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "hmm.h"
 #include "openers.h"
 #include "voice.h"
 
@@ -34,13 +35,15 @@ static const char *TAG = "sounds";
 
 typedef struct { int16_t *pcm; size_t size; } take_t;
 
+/* Recorded, not made by the voice: it stays in the program and is always ready. */
+static const take_t s_picked_up = {(int16_t *)s_hmm, sizeof(s_hmm) / sizeof(s_hmm[0])};
+
 /* These are kept in PSRAM. */
 static struct {
     const char *text;
     int volume; /* percent of normal speech */
     take_t take;
 } s_sounds[] = {
-    [SOUND_OOH] = {"Ooh!", 80},
     [SOUND_WHOA] = {"Whoa!", 100},
     /* Played before the words are known, so these must not agree to anything. */
     [SOUND_WAITING] = {"Aha!", 50},
@@ -180,7 +183,7 @@ void sounds_init(void)
 
 static void start(const take_t *t, void (*on_level)(int))
 {
-    if (t->size && !s_sounding) {
+    if (s_opener.pcm && t->size && !s_sounding) { /* without it there is no task */
         s_sounding = true;
         s_now.pcm = t->pcm;
         s_now.size = t->size;
@@ -191,7 +194,7 @@ static void start(const take_t *t, void (*on_level)(int))
 
 void sound(sound_t which)
 {
-    start(&s_sounds[which].take, NULL);
+    start(which == SOUND_HMM ? &s_picked_up : &s_sounds[which].take, NULL);
 }
 
 void sound_waiting(void)

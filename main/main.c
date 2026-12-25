@@ -91,7 +91,7 @@ static const char *const s_shaken_lines[] = {
     "Was that a wave? I like waves.",
 };
 #define SHAKEN_REST_MS 6000  /* no reaction again for this long */
-#define PICKED_REST_MS 20000
+#define PICKED_REST_MS 4000
 
 static SemaphoreHandle_t s_start;      /* given when a tap or hold begins, or Pip was moved */
 static volatile move_t s_moved;        /* the interaction is a movement */
@@ -526,8 +526,8 @@ static void on_move(move_t move)
 static void react(move_t move)
 {
     static unsigned line;
+    sound(move == MOVE_SHAKEN ? SOUND_WHOA : SOUND_HMM); /* first, as the face takes a moment */
     show(PET_SURPRISED);
-    sound(move == MOVE_SHAKEN ? SOUND_WHOA : SOUND_OOH);
     if (move == MOVE_SHAKEN) {
         say(s_shaken_lines[line++ % (sizeof(s_shaken_lines) / sizeof(s_shaken_lines[0]))], PET_SPEAKING);
     } else {

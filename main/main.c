@@ -84,6 +84,15 @@ static const char *const s_lines[] = {
     "I have funny feet! They help me paddle.",
     "Come and sit with me. Capybaras love company.",
     "Is it snack time yet? My tummy is rumbling.",
+    "I found a smooth, round stone. It is my favorite.",
+    "My friend Bo is a tiny bird. He rides on my back!",
+    "Tilly the turtle is late again. She walks so slowly!",
+    "Fig the frog told me a joke. I forgot the end!",
+    "I tried on a hat today. It fell over my eyes!",
+    "Shall we dance? Nice and slow, please.",
+    "Last night I counted stars. I fell asleep at four.",
+    "Rain on my nose feels so funny!",
+    "I have a new sticker. It is a shiny little star!",
 };
 
 /* After "Whoa!", in turn. */

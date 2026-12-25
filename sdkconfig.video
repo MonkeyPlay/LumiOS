@@ -1,0 +1,2 @@
+# Film test: add to SDKCONFIG_DEFAULTS after sdkconfig.wifi, see tools/video.sh
+CONFIG_LUMIOS_VIDEO_TEST=y

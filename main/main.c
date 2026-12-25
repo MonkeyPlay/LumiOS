@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "audio.h"
 #include "bsp/esp-bsp.h"
 #include "chat.h"
@@ -25,6 +26,7 @@
 #include "sounds.h"
 #include "speech_gate.h"
 #include "stt.h"
+#include "video.h"
 #include "voice.h"
 #include "yawn.h"
 
@@ -600,6 +602,56 @@ static bool talk(void)
     return true;
 }
 
+#if CONFIG_LUMIOS_VIDEO_TEST
+#define FILM_DIR BSP_SD_MOUNT_POINT "/video"
+#define FILM     FILM_DIR "/test.avi"
+
+static void stop_film(void *arg)
+{
+    s_cancel = true;
+}
+
+/* How many pieces for the screen driver fit into the internal RAM while nothing is drawn. */
+static int pieces(void)
+{
+    void *p[4];
+    int n = 0;
+    bsp_display_lock(-1);
+    while (n < 4 && (p[n] = heap_caps_aligned_alloc(64, 8192, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA))) {
+        n++;
+    }
+    for (int i = 0; i < n; i++) {
+        heap_caps_free(p[i]);
+    }
+    bsp_display_unlock();
+    return n;
+}
+
+/* Then checks that listening still gets its memory. */
+static void film(void)
+{
+    s_cancel = false; /* from now on, a touch stops it */
+    ESP_LOGI(TAG, "before the film: %d pieces fit", pieces());
+    const char *result = video_play(FILM, s_fast, FAST_BYTES, s_big, s_big_bytes, &s_cancel);
+    ESP_LOGI(TAG, "film: %s%s", result, s_cancel ? ", stopped by a touch" : "");
+    memory_log("after the film");
+    vTaskDelay(pdMS_TO_TICKS(500));
+    ESP_LOGI(TAG, "after the film: %d pieces fit", pieces());
+    stt_config_t config = STT_CONFIG_DEFAULT();
+    config.helper_core = 1;
+    config.sram_block = s_fast;
+    config.sram_bytes = FAST_BYTES;
+    config.psram_block = s_big;
+    config.psram_bytes = s_big_bytes;
+    stt_handle_t stt;
+    stt_err_t err = stt_open(&config, &stt);
+    ESP_LOGI(TAG, "recogniser after the film: %s", stt_err_name(err));
+    if (err == STT_OK) {
+        stt_close(stt);
+    }
+}
+#endif
+
 void app_main(void)
 {
     s_start = xSemaphoreCreateBinary();
@@ -642,6 +694,10 @@ void app_main(void)
         ESP_LOGE(TAG, "no memory for speech");
         return;
     }
+#if CONFIG_LUMIOS_VIDEO_TEST
+    mkdir(FILM_DIR, 0777);
+    video_receive(FILM, s_fast, FAST_BYTES);
+#endif
     if (!listen_init()) {
         ESP_LOGE(TAG, "no memory to listen");
         return;
@@ -668,6 +724,22 @@ void app_main(void)
     bsp_display_unlock();
     s_worst_gap = 0;
     ESP_LOGI(TAG, "%s is ready: tap to hear a line, hold to talk", s_pet->name);
+#if CONFIG_LUMIOS_VIDEO_TEST
+    vTaskDelay(pdMS_TO_TICKS(6000)); /* connecting to Wi-Fi takes a second of core 0 */
+    s_busy = true;
+    const esp_timer_create_args_t touch = {.callback = stop_film, .name = "stop"};
+    esp_timer_handle_t timer;
+    ESP_ERROR_CHECK(esp_timer_create(&touch, &timer));
+    for (int i = 0; i < 6; i++) { /* without a tap, each stopped after 3 s */
+        ESP_ERROR_CHECK(esp_timer_start_once(timer, 3000000));
+        film();
+        esp_timer_stop(timer); /* if a touch was quicker */
+    }
+    esp_timer_delete(timer);
+    show(PET_ASLEEP);
+    s_busy = false;
+    ESP_LOGI(TAG, "film test done");
+#endif
     unsigned line = 0;
     int64_t asleep_since = -NAP_MS * 1000LL;
 
@@ -702,6 +774,10 @@ void app_main(void)
         if (s_moved != MOVE_NONE) {
             react(s_moved);
             s_moved = MOVE_NONE;
+#if CONFIG_LUMIOS_VIDEO_TEST
+        } else if (!s_held) {
+            film();
+#endif
         } else if (s_nudges = 0, !s_held || !talk()) {
             if (esp_timer_get_time() - asleep_since > NAP_MS * 1000LL) {
                 yawn();

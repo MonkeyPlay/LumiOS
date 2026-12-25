@@ -29,6 +29,13 @@ menu "LumiOS"
             tools/chat.sh wifi on a computer in the same network. Otherwise Pip repeats
             the words offline. Use it through sdkconfig.wifi.
 
+    config LUMIOS_VIDEO_TEST
+        bool "Play a test film from the memory card (developers only)"
+        default n
+        help
+            A tap plays video/test.avi from the card and a touch stops it. Takes a film over
+            USB at startup, from tools/send_video.py. Use it through tools/video.sh.
+
     config LUMIOS_CHAT
         bool
         default y if LUMIOS_CHAT_USB || LUMIOS_CHAT_WIFI

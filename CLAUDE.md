@@ -1,6 +1,6 @@
 # LumiOS
 
-Firmware for a palm-sized electronic pet for a child. The round screen is the pet's face. The first character is Pip, a sleepy capybara. The full brief is in [docs/brief.md](docs/brief.md); its milestones set the order of work.
+Firmware for a palm-sized electronic pet for a child. The round screen is the pet's face. The first character is River, a sleepy capybara. The user renamed it from Pip on 2026-12-25: the code, files and these notes still say Pip, but whatever the child hears or Claude is told must say River. The full brief is in [docs/brief.md](docs/brief.md); its milestones set the order of work.
 
 ## Commands
 
@@ -78,6 +78,7 @@ GPIO19 and 20 are USB: never reuse them. Speaker and microphones share one I2S c
 - `main/sounds.c`: sounds that must play at once, in Pip's voice, 20% slower than speech. Made once and kept on the memory card in `pip/`; raise `VERSION` there if the voice changes. The reactions and waiting sounds are held in PSRAM. The openings ("Ooh!", "Oh no!") are read when needed, because all of them together leave the voice without memory. The Ito voice spells out words without vowels such as "Mmm". The "hmmm?" when Pip is picked up is a public domain recording in `main/hmm.h`.
 - `nudge()` in `main/main.c`: after an answer from Claude, Pip goes on by itself if nobody touches it for 8 s, at most twice, and not after a goodbye. It sends `CHAT_QUIET` instead of words, which `relay/pip.txt` explains to Claude.
 - The sounds after the child has talked ("Aha!") play before the words are known, so they must not agree to anything, such as "Absolutely!".
+- `main/video.c`: plays a film with sound from the memory card, only in the test build (`tools/video.sh`): a tap plays `video/test.avi`, a touch stops it. `tools/make_video.sh` converts a film (MJPEG, 464 x 464, 16 kHz mono sound), `tools/send_video.py` sends it over USB. Measured on the board with Ito and Wi-Fi: 24 pictures a second, 31 ms to draw one. It uses `s_fast` and `s_big`, and takes the two 8 KB pieces the face is drawn through before anything else: otherwise parts of the face are missing afterwards. File names on the card are 8.3.
 - `main/openers.h`: Claude begins its answer with one of these, and Pip plays it at once while the voice makes the rest. The list in `relay/pip.txt` must be the same; `relay/test_relay.py` checks it.
 - `recognise()` in `main/main.c`: listening runs on its own task, and recognising starts at the first pause while the face is still held (`stt_try()`). If more is said, it stops and starts again with everything.
 - `main/display.c`: starts the screen. Do not go back to `bsp_display_start()`: its redraws need up to 47 KB of internal RAM and fail while the recogniser is open.

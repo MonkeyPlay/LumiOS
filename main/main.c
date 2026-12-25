@@ -71,6 +71,7 @@ static const char *const s_lines[] = {
 #include "lines_local.h"
 #endif
     "Who is it?",
+    "I'm River! Do you want to play?",
     "I was just resting my whiskers.",
     "Oh, hello! I was dreaming about puddles.",
     "That tickles! Do it again.",

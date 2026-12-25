@@ -1297,7 +1297,7 @@ static void pip_create(lv_obj_t *parent)
 }
 
 const pet_t pet_pip = {
-    .name = "Pip",
+    .name = "River",
     .create = pip_create,
     .set_state = pip_set_state,
     .set_mouth = pip_set_mouth,

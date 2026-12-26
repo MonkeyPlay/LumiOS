@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>River, a palm-sized electronic pet</title>
+<meta name="description" content="River is a sleepy capybara on a small round screen: a home-made electronic pet that listens, answers and naps. Open source, for the ESP32-S3.">
+<meta property="og:title" content="River, a palm-sized electronic pet">
+<meta property="og:description" content="A home-made electronic pet that listens, answers and naps.">
+<meta property="og:image" content="https://monkeyplay.github.io/LumiOS/media/asleep.png">
+<link rel="icon" href="media/asleep.png">
+<style>
+@font-face { font-family: Grandstander; src: url(fonts/grandstander.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: Andika; src: url(fonts/andika-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Andika; src: url(fonts/andika-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+:root { --pond: #9fd3d3; --ring: #b9e0de; --shallow: #edf7f5; --deep: #0f3b45; --fur: #f4a45e; --grass: #1f6a4a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--shallow); color: var(--deep); font: 1.125rem/1.6 Andika, Verdana, sans-serif; }
+h1, h2, h3 { font-family: Grandstander, Andika, sans-serif; line-height: 1.1; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.5rem, 5.6vw, 4.5rem); font-weight: 800; letter-spacing: -.02em; }
+h2 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); font-weight: 750; }
+h3 { font-size: 1.3rem; font-weight: 700; }
+p { margin: 0; max-width: 62ch; }
+a { color: var(--grass); text-underline-offset: .2em; }
+:focus-visible { outline: 4px solid var(--deep); outline-offset: 4px; }
+.wrap { width: min(70rem, 100% - 2.5rem); margin-inline: auto; }
+
+/* The pond, with River floating in it */
+.pond { background: var(--pond); overflow: hidden; }
+.pond .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: center; padding-block: 4rem 4.5rem; }
+.intro { display: grid; gap: 1.5rem; position: relative; z-index: 1; }
+.intro p { font-size: 1.25rem; max-width: 34ch; }
+.stage { display: grid; justify-items: center; gap: 1.75rem; min-width: 0; }
+.float { position: relative; width: min(100%, 27rem); aspect-ratio: 1; }
+.float::before { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  box-shadow: 0 0 0 2.5rem var(--ring), 0 0 0 5rem var(--pond), 0 0 0 6.5rem var(--ring), 0 0 0 10rem var(--pond), 0 0 0 10.75rem var(--ring); }
+.ripple { position: absolute; inset: 0; border-radius: 50%; border: 6px solid #fff; opacity: 0; pointer-events: none; }
+.face { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 50%; background: #061f25; cursor: pointer;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.face video, .face img { position: absolute; inset: 3.5%; width: 93%; height: 93%; border-radius: 50%; clip-path: circle(49.6%); pointer-events: none; visibility: hidden; }
+.face .on { visibility: visible; }
+.says { position: relative; z-index: 1; width: min(100%, 27rem); min-height: 5.4rem; display: grid; place-content: center; text-align: center;
+  background: #fff; border-radius: 1.5rem; padding: .8rem 1.4rem; }
+.others { position: relative; z-index: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; }
+.others button { font: 700 1rem/1.2 Andika, sans-serif; color: #fff; background: var(--deep); border: 0; border-radius: 2rem; padding: .85rem 1.3rem; cursor: pointer; }
+.others button:hover { background: #1b5663; }
+
+main > section { padding-block: 4.5rem; }
+main > section + section { padding-top: 0; }
+.lead { margin-top: 1rem; }
+
+.moods { list-style: none; margin: 2.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.5rem; }
+.moods img { display: block; width: 100%; height: auto; clip-path: circle(49.6%); margin-bottom: .9rem; }
+.moods p { font-size: 1rem; line-height: 1.45; }
+
+.talk { display: grid; grid-template-columns: 1.1fr 1fr; gap: 2rem 4rem; }
+.talk ol { margin: 1.5rem 0 0; padding-left: 1.4rem; display: grid; gap: .9rem; }
+.talk li::marker { font-family: Grandstander; font-weight: 800; }
+.answers { display: grid; gap: 1.75rem; align-content: start; }
+.answers p { margin-top: .4rem; }
+
+.private { background: var(--deep); color: #fff; }
+main > section.private { padding-block: 4rem; margin-bottom: 4.5rem; }
+.private ul { margin: 1.5rem 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; }
+
+table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; }
+th, td { text-align: left; vertical-align: top; padding: .8rem 0; border-bottom: 2px solid #c9e3e0; }
+th { width: 32%; padding-right: 1.5rem; }
+pre { margin: 1.5rem 0; padding: 1.25rem 1.5rem; overflow-x: auto; background: #fff; border-radius: .5rem; font: .95rem/1.7 ui-monospace, Menlo, Consolas, monospace; }
+.photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.5rem; margin-top: 2rem; }
+.photos figure { margin: 0; }
+.photos img { width: 100%; height: auto; display: block; border-radius: .5rem; }
+footer { background: var(--pond); padding-block: 2.5rem; font-size: 1rem; }
+footer p + p { margin-top: .75rem; }
+footer a { color: var(--deep); }
+
+@media (max-width: 52rem) {
+  .pond .wrap { grid-template-columns: 1fr; padding-block: 2.5rem 3rem; gap: 2.5rem; }
+  .float { width: min(86%, 24rem); }
+  .talk, .private ul { grid-template-columns: 1fr; }
+  .moods { grid-template-columns: repeat(2, 1fr); }
+  main > section { padding-block: 3.25rem; }
+}
+</style>
+</head>
+<body>
+<header class="pond">
+  <div class="wrap">
+    <div class="intro">
+      <h1>River is a sleepy capybara in the palm of your hand</h1>
+      <p>A home-made electronic pet for a child. The round screen is the whole face, and it wakes up when you touch it.</p>
+      <p>Try it: tap the face, or press and hold it as if you were talking.</p>
+    </div>
+    <div class="stage">
+      <div class="float">
+        <span class="ripple"></span>
+        <button class="face" type="button" aria-label="River's face. Tap to wake River, or press and hold to talk." aria-describedby="says">
+          <img class="on" src="media/asleep.png" alt="">
+        </button>
+      </div>
+      <p class="says" id="says" role="status">River is asleep.</p>
+      <div class="others">
+        <button type="button" data-do="shake">Shake River</button>
+        <button type="button" data-do="love">Say “I love you”</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="wrap">
+    <h2>What wakes a capybara</h2>
+    <p class="lead">These pictures come from the same code that draws the face on the toy.</p>
+    <ul class="moods">
+      <li><img src="media/peeking.png" width="466" height="466" alt="River with one eye open"><h3>A tap</h3><p>One eye opens, and River says something about puddles, snacks or friends.</p></li>
+      <li><img src="media/yawning.png" width="466" height="466" alt="River yawning"><h3>A long nap</h3><p>After some time asleep, River has to yawn first.</p></li>
+      <li><img src="media/listening.png" width="466" height="466" alt="River with very big, shining eyes"><h3>A finger held down</h3><p>Big eyes and white arcs mean that River is listening.</p></li>
+      <li><img src="media/surprised.png" width="466" height="466" alt="River looking surprised"><h3>A shake</h3><p>“Whoa!” A motion sensor notices being shaken or picked up.</p></li>
+      <li><img src="media/love.png" width="466" height="466" alt="River with hearts for eyes"><h3>The word “love”</h3><p>Hearts for eyes, every time.</p></li>
+    </ul>
+  </section>
+
+  <section class="wrap talk">
+    <div>
+      <h2>How River talks</h2>
+      <ol>
+        <li>You hold the face and speak. The microphone runs only while you hold it.</li>
+        <li>You let go. A small speech recogniser inside the toy turns the sound into words.</li>
+        <li>River finds an answer.</li>
+        <li>A voice inside the toy says it aloud while the mouth moves.</li>
+      </ol>
+    </div>
+    <div class="answers">
+      <div><h3>Without the internet</h3><p>River repeats what you said in its own voice. Taps, shakes and naps work offline too.</p></div>
+      <div><h3>With the internet</h3><p>If an adult sets it up, Claude or DeepSeek writes River’s answers. River can then chat, tell a story in turns or play a guessing game.</p></div>
+    </div>
+  </section>
+
+  <section class="private">
+    <div class="wrap">
+      <h2>What stays in the toy</h2>
+      <ul>
+        <li><h3>Your voice</h3><p>Sound never leaves the toy. It becomes text there, and LumiOS doesn’t save recordings.</p></li>
+        <li><h3>Your words</h3><p>Offline, they stay in the toy. In online conversation, they go to the chosen AI service as text, with the last few exchanges.</p></li>
+        <li><h3>The choice</h3><p>Online conversation is off until an adult sets it up.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- PHOTOS: put your pictures in docs/media, fill in the lines below, then delete this line and the closing one.
+  <section class="wrap">
+    <h2>Photos</h2>
+    <div class="photos">
+      <figure><img src="media/photo-1.jpg" alt="Describe the picture"><figcaption>A short caption</figcaption></figure>
+      <figure><img src="media/photo-2.jpg" alt="Describe the picture"><figcaption>A short caption</figcaption></figure>
+    </div>
+  </section>
+  END OF PHOTOS -->
+
+  <section class="wrap">
+    <h2>What is inside</h2>
+    <table>
+      <tr><th scope="row">Board</th><td><a href="https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75">Waveshare ESP32-S3-Touch-AMOLED-1.75</a>, with 16 MB of flash and 8 MB of PSRAM</td></tr>
+      <tr><th scope="row">Screen</th><td>Round AMOLED touchscreen, 466 × 466 pixels</td></tr>
+      <tr><th scope="row">Sound</th><td>The board’s two microphones, and a small speaker on its connector</td></tr>
+      <tr><th scope="row">Movement</th><td>The board’s QMI8658 motion sensor</td></tr>
+      <tr><th scope="row">Battery</th><td>3.7 V, 500 mAh lithium. The window reflected in River’s face shows how full it is. Check plus and minus before connecting one, because plugs are not all wired the same way.</td></tr>
+      <tr><th scope="row">Storage</th><td>microSD card for extra sounds</td></tr>
+    </table>
+  </section>
+
+  <section class="wrap">
+    <h2>Build your own</h2>
+    <p class="lead">The software is called LumiOS. You need the board and ESP-IDF 5.5.5. The code still calls River by an earlier name, Pip.</p>
+<pre tabindex="0" aria-label="Build commands"><code>git clone https://github.com/MonkeyPlay/LumiOS.git
+cd LumiOS
+python3 components/tts/fetch_voice.py
+components/stt/tools/fetch_model.sh
+tools/idf.sh build
+tools/flash_model.sh /dev/cu.usbmodem101
+tools/idf.sh -p /dev/cu.usbmodem101 flash monitor</code></pre>
+    <p>Your board’s port may have a different name. The <a href="https://github.com/MonkeyPlay/LumiOS#readme">full instructions</a> also cover conversation, Wi-Fi and adding a pet of your own.</p>
+  </section>
+
+  <section class="wrap">
+    <h2>What comes next</h2>
+    <p class="lead">Stickers that River recognises: touch a strawberry sticker to the toy, and a strawberry bounces onto the screen. A sage turtle and a lavender axolotl are waiting for their turn as pets.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>River is a personal project, not a product for sale. <a href="https://github.com/MonkeyPlay/LumiOS">See the code on GitHub</a>.</p>
+    <p>Made with <a href="https://github.com/lspr98/conformer-stt-s3">conformer-stt-s3</a> (Apache 2.0, model weights CC BY 4.0), SVOX Pico (Apache 2.0) and <a href="https://lvgl.io">LVGL</a> (MIT). Set in Grandstander and Andika (SIL Open Font License).</p>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const face = document.querySelector(".face"), says = document.querySelector("#says"), ripple = document.querySelector(".ripple");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  // How long each clip lasts, in ms. "listening" and "asleep" go on until something else happens.
+  const LENGTH = { peeking: 1200, yawning: 1900, thinking: 2600, speaking: 2800, surprised: 1300, love: 3000 };
+  const LOOP_FROM = { asleep: 0, listening: 1.2 };
+  // The toy's own lines, from main/main.c
+  const LINES = ["I'm River! Do you want to play?", "I was just resting my whiskers.", "Oh, hello! I was dreaming about puddles.",
+    "Splish, splash! Capybaras are very good swimmers.", "Look at my big nose! It wiggles when I'm happy.",
+    "Tilly the turtle is late again. She walks so slowly!", "Last night I counted stars. I fell asleep at four."];
+  const SHAKEN = ["That was wobbly!", "My tummy is going round and round.", "Gently, please! I'm a sleepy capybara."];
+  const views = {};
+  let turn = 0, line = 0, shaken = 0, rested = true, hold = 0, listening = false;
+
+  for (const name of ["asleep", ...Object.keys(LENGTH), "listening"]) {
+    const v = document.createElement("video");
+    v.muted = v.playsInline = true;
+    v.preload = "auto";
+    v.poster = `media/${name}.png`;
+    v.src = `media/${name}.mp4`;
+    v.tabIndex = -1;
+    v.setAttribute("aria-hidden", "true");
+    if (name in LOOP_FROM) v.onended = () => { v.currentTime = LOOP_FROM[name]; v.play().catch(() => {}); };
+    const img = new Image();
+    img.src = v.poster;
+    img.alt = "";
+    face.append(v, img);
+    views[name] = { v, img };
+  }
+
+  function show(name) {
+    const { v, img } = views[name];
+    face.querySelectorAll(".on").forEach(e => e.classList.remove("on"));
+    for (const k in views) if (k !== name) views[k].v.pause();
+    if (still.matches) { img.classList.add("on"); return; }
+    v.classList.add("on");
+    v.currentTime = 0;
+    v.play().catch(() => { if (v.classList.contains("on")) { v.classList.remove("on"); img.classList.add("on"); } });
+  }
+
+  // Plays the steps one after another, unless something newer has started.
+  async function play(steps) {
+    const mine = ++turn;
+    for (const [name, text] of steps) {
+      show(name);
+      if (text) says.textContent = text;
+      await new Promise(r => setTimeout(r, LENGTH[name]));
+      if (mine !== turn) return;
+    }
+    show("asleep");
+  }
+
+  function splash() {
+    if (!still.matches) ripple.animate([{ transform: "scale(1)", opacity: .9 }, { transform: "scale(1.9)", opacity: 0 }], { duration: 1100, easing: "ease-out" });
+  }
+  function tap() {
+    const text = `“${LINES[line++ % LINES.length]}”`;
+    play([["peeking"], ...(rested ? [["yawning", "River yawns."]] : []), ["speaking", text]]);
+    rested = false;
+  }
+  function listen() {
+    turn++;
+    listening = true;
+    show("listening");
+    says.textContent = "River is listening. Let go when you have finished.";
+  }
+  function press() {
+    if (hold || listening) return;
+    splash();
+    hold = setTimeout(() => { hold = 0; listen(); }, 350);
+  }
+  function release() {
+    if (hold) { clearTimeout(hold); hold = 0; tap(); }
+    else if (listening) {
+      listening = false;
+      play([["thinking", "River is thinking."], ["speaking", "The toy would now answer you. This page doesn’t use your microphone."]]);
+    }
+  }
+  function cancel() {
+    clearTimeout(hold);
+    hold = 0;
+    if (listening) { listening = false; turn++; show("asleep"); says.textContent = "River is asleep."; }
+  }
+
+  face.addEventListener("pointerdown", e => { if (e.button === 0) { face.setPointerCapture(e.pointerId); press(); } });
+  face.addEventListener("pointerup", release);
+  face.addEventListener("pointercancel", cancel);
+  face.addEventListener("contextmenu", e => e.preventDefault());
+  const isKey = e => e.key === " " || e.key === "Enter";
+  face.addEventListener("keydown", e => { if (isKey(e)) { e.preventDefault(); if (!e.repeat) press(); } });
+  face.addEventListener("keyup", e => { if (isKey(e)) { e.preventDefault(); release(); } });
+  face.addEventListener("blur", cancel);
+  // Screen readers click without a pointer or a key.
+  face.addEventListener("click", e => { if (e.detail === 0 && !e.pointerType) tap(); });
+
+  document.querySelector("[data-do=shake]").onclick = () => { splash(); play([["surprised", "“Whoa!”"], ["speaking", `“${SHAKEN[shaken++ % SHAKEN.length]}”`]]); };
+  document.querySelector("[data-do=love]").onclick = () => { splash(); play([["love", "River heard the word “love”."]]); };
+  still.addEventListener("change", () => { turn++; show("asleep"); });
+  show("asleep");
+})();
+</script>
+</body>
+</html>

@@ -75,3 +75,11 @@ void motion_start(void (*on_move)(move_t move))
         ESP_LOGE(TAG, "no memory");
     }
 }
+
+void motion_shut_down(void)
+{
+    if (s_sensor) {
+        set(CTRL7, 0x00);
+        set(CTRL1, 0x41); /* stops its clock too */
+    }
+}

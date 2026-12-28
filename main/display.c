@@ -3,6 +3,7 @@
 #include "bsp/esp-bsp.h"
 #include "bsp/touch.h"
 #include "esp_check.h"
+#include "esp_lcd_panel_ops.h"
 #include "esp_lv_adapter.h"
 
 /* The driver copies the picture from PSRAM to internal RAM piece by piece. Small pieces, of
@@ -10,6 +11,8 @@
 #define PIECE_BYTES (8 * 1024)
 
 static const char *TAG = "display";
+static esp_lcd_panel_handle_t s_panel;
+static lv_display_t *s_display;
 
 /* The panel only accepts areas that start on even and end on odd coordinates. */
 static void round_area(lv_event_t *e)
@@ -61,5 +64,25 @@ lv_display_t *display_start(void)
     ESP_RETURN_ON_FALSE(esp_lv_adapter_register_touch(&touch_config), NULL, TAG, "touch input failed");
     ESP_RETURN_ON_FALSE(bsp_display_brightness_init() == ESP_OK, NULL, TAG, "brightness failed");
     ESP_RETURN_ON_FALSE(esp_lv_adapter_start() == ESP_OK, NULL, TAG, "LVGL task failed");
+    s_panel = panel;
+    s_display = display;
     return display;
+}
+
+void display_on(bool on)
+{
+    if (on) {
+        lv_display_enable_invalidation(s_display, true);
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(s_display); /* first, or the old picture would show */
+    } else {
+        lv_display_enable_invalidation(s_display, false);
+    }
+    esp_lcd_panel_disp_on_off(s_panel, on);
+}
+
+void display_shut_down(void)
+{
+    esp_lcd_panel_disp_on_off(s_panel, false);
+    esp_lcd_panel_disp_sleep(s_panel, true);
 }

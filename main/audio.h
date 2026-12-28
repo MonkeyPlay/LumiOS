@@ -10,6 +10,9 @@
 
 esp_err_t audio_init(void);
 
+/* Before deep sleep: switches both codecs and the amplifier off. */
+void audio_shut_down(void);
+
 /* Pass live 16-bit mono sound to `on_block`, AUDIO_BLOCK samples at a time, until
  * *keep_going is false and `tail` more blocks were passed, `max` samples were passed or
  * on_block returns false.

@@ -39,6 +39,12 @@ esp_err_t audio_init(void)
     return ESP_OK;
 }
 
+void audio_shut_down(void)
+{
+    esp_codec_dev_close(s_mic);
+    esp_codec_dev_close(s_speaker);
+}
+
 void audio_set_volume(int percent)
 {
     esp_codec_dev_set_out_vol(s_speaker, percent);

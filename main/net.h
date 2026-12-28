@@ -8,6 +8,9 @@
 /* Join the network in the background. False if it was not set up. */
 bool net_start(void);
 
+/* Before deep sleep. */
+void net_stop(void);
+
 /* Whether Pip is on the network; wait until it is. */
 bool net_up(void);
 void net_wait(void);

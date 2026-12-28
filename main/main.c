@@ -9,6 +9,7 @@
 #include "audio.h"
 #include "bsp/esp-bsp.h"
 #include "chat.h"
+#include "deep_sleep.h"
 #include "display.h"
 #include "esp_attr.h"
 #include "esp_log.h"
@@ -19,7 +20,9 @@
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "motion.h"
+#include "nap.h"
 #include "battery.h"
+#include "net.h"
 #include "pet.h"
 #include "power.h"
 #include "selftest.h"
@@ -41,13 +44,13 @@
 #define TAIL_BLOCKS 15  /* listen up to 300 ms longer if the face is released during a word */
 #define TAIL_QUIET  5   /* but only until it was quiet for this many blocks */
 #define BATTERY_MS  2000  /* how often the battery display is brought up to date */
-#define DIM_MS      30000 /* the screen fades after this long without use */
-#define DIM         20    /* percent */
+#define DIM         20    /* percent, when nobody uses Pip; see nap.h for the times */
 #define NUDGES      2    /* times Pip goes on by itself when nobody answers */
 #define NUDGE_MS    8000 /* after this long */
 #define STRAY_MS    600 /* a hold this short without words was meant as a tap */
 #define SORRY       "Hmm? Can you say that again?"
 #define LOW_BATTERY "I'm getting so sleepy. Can a grown-up plug me in?"
+#define NAP_LINE    "I'm going to take a little nap. Tap me to wake me up."
 #define LOST        "Oh, my thoughts floated away. Can you ask me again?"
 
 static const char *TAG = "lumios";
@@ -110,6 +113,8 @@ static volatile move_t s_moved;        /* the interaction is a movement */
 static volatile bool s_holding;        /* finger is down after a long press */
 static volatile bool s_held;           /* the interaction is a hold, not a tap */
 static volatile bool s_touching;       /* finger is down */
+static volatile nap_stage_t s_nap;     /* the interaction is NAP_GOODBYE or NAP_DEEP, else 0 */
+static bool s_plugged = true;          /* until the power chip says otherwise */
 static int s_nudges;                   /* times Pip may still go on by itself */
 static volatile bool s_busy;           /* recording or playing */
 static volatile bool s_cancel;         /* touched since the last interaction began */
@@ -148,18 +153,34 @@ static void fall_asleep(lv_timer_t *t)
     }
 }
 
-/* Fades down slowly, and is bright again at once. */
-static void dim_when_idle(uint32_t now)
+/* The screen fades down slowly, and is bright again at once. On battery, Pip then says that
+ * it takes a nap, the screen goes off, and at last Pip goes into deep sleep. */
+static void nap_tick(uint32_t now)
 {
-    static uint32_t used;
+    static nap_t nap;
     static int level = 100;
-    if (s_busy || s_touching) {
-        used = now;
-    }
-    int want = now - used < DIM_MS ? 100 : level > DIM ? level - 2 : DIM;
+#if CONFIG_LUMIOS_NAP_TEST
+    s_plugged = false;
+#endif
+    nap_stage_t stage = nap_step(&nap, now, s_touching || (s_busy && !s_nap), s_plugged);
+    bool dark = stage >= NAP_DARK && s_nap != NAP_GOODBYE; /* not while it still speaks */
+    int low = dark ? 0 : DIM;
+    int want = stage == NAP_BRIGHT ? 100 : level > low ? level - 2 : low;
     if (want != level) {
+        if (level == 0) {
+            display_on(true);
+        }
         level = want;
         bsp_display_brightness_set(level);
+        if (level == 0) {
+            display_on(false);
+            ESP_LOGI(TAG, "screen off");
+        }
+    }
+    if (!s_busy && (stage == NAP_GOODBYE || (stage == NAP_DEEP && level == 0))) {
+        s_busy = true;
+        s_nap = stage;
+        xSemaphoreGive(s_start);
     }
 }
 
@@ -167,7 +188,9 @@ static void battery_tick(lv_timer_t *t)
 {
     static bool low; /* until it is plugged in: the voltage goes up and down with the load */
     power_t p;
-    if (power_read(&p)) {
+    bool ok = power_read(&p);
+    s_plugged = !ok || p.usb || !p.battery;
+    if (ok) {
         low = p.battery && !p.usb && (low || battery_level(p.percent, p.millivolts));
         s_pet->set_battery(p.battery ? p.percent : -1, p.charging, low);
     }
@@ -177,7 +200,7 @@ static void ui_tick(lv_timer_t *t)
 {
     static uint32_t last;
     uint32_t now = esp_timer_get_time() / 1000;
-    dim_when_idle(now);
+    nap_tick(now);
     if (last && now - last > s_worst_gap) {
         s_worst_gap = now - last;
     }
@@ -195,6 +218,7 @@ static void on_touch(lv_event_t *e)
             lv_timer_reset(s_sleep_timer);
             lv_timer_resume(s_sleep_timer);
         }
+        nap_tick(esp_timer_get_time() / 1000); /* the screen must be on before Pip listens */
         break;
     case LV_EVENT_SHORT_CLICKED:
         if (!s_busy) {
@@ -662,8 +686,30 @@ static void film(void)
 }
 #endif
 
+/* Before the screen goes off, or before everything does. */
+static void nap(nap_stage_t stage)
+{
+    if (stage == NAP_GOODBYE) {
+        yawn();
+        say(NAP_LINE, PET_SPEAKING);
+        show(PET_ASLEEP);
+        return;
+    }
+    ESP_LOGI(TAG, "deep sleep");
+    sound_wait();
+#if CONFIG_LUMIOS_CHAT_WIFI
+    net_stop();
+#endif
+    bsp_display_lock(-1); /* for good, see display_shut_down() */
+    motion_shut_down();
+    audio_shut_down();
+    display_shut_down();
+    deep_sleep();
+}
+
 void app_main(void)
 {
+    const bool woken = deep_sleep_woken();
     s_start = xSemaphoreCreateBinary();
     if (!s_start || display_start() == NULL) {
         ESP_LOGE(TAG, "Startup failed");
@@ -750,8 +796,17 @@ void app_main(void)
     s_busy = false;
     ESP_LOGI(TAG, "film test done");
 #endif
-    unsigned line = 0;
+    static RTC_DATA_ATTR unsigned line; /* goes on where it was before deep sleep */
     int64_t asleep_since = -NAP_MS * 1000LL;
+    if (woken) { /* as if tapped: Pip yawns and says a line */
+        bsp_display_lock(-1);
+        if (!s_busy) {
+            s_busy = true;
+            s_held = false;
+            xSemaphoreGive(s_start);
+        }
+        bsp_display_unlock();
+    }
 
     while (true) {
         bool touched = xSemaphoreTake(s_start, pdMS_TO_TICKS(s_nudges ? NUDGE_MS : 10000)) == pdTRUE;
@@ -766,6 +821,14 @@ void app_main(void)
 #if CONFIG_LUMIOS_CHAT
             chat_tidy();
 #endif
+            continue;
+        }
+        if (touched && s_nap) {
+            nap(s_nap);
+            bsp_display_lock(-1);
+            s_nap = 0;
+            s_busy = false;
+            bsp_display_unlock();
             continue;
         }
 #if CONFIG_LUMIOS_CHAT

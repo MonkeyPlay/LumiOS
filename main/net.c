@@ -136,6 +136,15 @@ bool net_start(void)
     return ok;
 }
 
+void net_stop(void)
+{
+    if (s_retry) {
+        esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event); /* it would connect again */
+        esp_timer_stop(s_retry);
+        esp_wifi_stop();
+    }
+}
+
 bool net_up(void)
 {
     return s_events && (xEventGroupGetBits(s_events) & HAS_ADDRESS);
